@@ -4,6 +4,7 @@ project:
   render:
     - "*"
     - "!CLAUDE.md"
+    - "!notebooks/**"
 
 website:
   title: "blog"
