@@ -1,7 +1,7 @@
 ---
 title: "Probabilidad de sobrevivir al hundimiento del Titanic"
 description: |
-  Aplicando todo lo que sé sobre modelos de regresión logística en R utilizando el dataset de Titanic
+  Modelos de regresión logística en R con el dataset del Titanic: interpretación de coeficientes, efectos marginales y predicciones
 author:
   - first_name: "Karina"
     last_name: "Bartolomé"

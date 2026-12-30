@@ -1,7 +1,7 @@
 ---
 title: "Transiciones en salarios de egresados universitarios"
 description: |
-  Cadenas de Markov aplicadas a salarios de egresados universitarios en Argentina, 2019-2021. Se estima la matriz de transición de un nivel salarial a otro.
+  ¿Qué probabilidad tiene un egresado universitario de pasar de un salario bajo a uno alto en dos años? Con datos de Argentina (2019-2021) y {markovchain} en R, se estiman las probabilidades de transición entre segmentos salariales, incluida la falta de empleo registrado.
 author:
   - first_name: "Karina"
     last_name: "Bartolomé"
