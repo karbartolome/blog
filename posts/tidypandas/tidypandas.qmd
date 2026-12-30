@@ -1,0 +1,473 @@
+---
+title: "Tidypandas"
+description: |
+  Utilizar R y Python en Rstudio es cada vez más simple. En este post, se muestran las similitudes y diferencias entre tidyverse y pandas para la manipulación de datos.
+author:
+  - name: "Karina Bartolomé"
+  - name: "Rafael Zambrano"
+date: "2021-06-13"
+image: preview.png
+twitter:
+  site: '\@karbartolome'
+  creator: "Karina Bartolomé & Rafael Zambrano"
+format:
+  html:
+    toc: true
+    toc-depth: 5
+    code-fold: true
+    code-summary: "Mostrar código"
+draft: false
+categories: [r, python, tidyverse, pandas]
+---
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(echo = TRUE, 
+                      eval = TRUE,
+                      warning = FALSE, 
+                      message = FALSE)
+library(reticulate)
+py_require(c("pandas", "numpy"))
+```
+
+```{r}
+#| label: enable-panelset
+#| echo: false
+xaringanExtra::use_panelset()
+```
+
+# Tidyverse 🤍 Pandas
+
+Utilizar **R y Python en Rstudio** es cada vez más simple 🙌. Mediante **reticulate** 📦 es posible compartir objetos entre ambos lenguajes, visualizando los mismos en el environment. En este post, se muestran las similitudes y diferencias entre **tidyverse** 📦y **pandas** 📦 para manipulación de datos. En ambos casos se visualizan los resultados con los mismos gráficos de **ggplot** 📦.
+
+👉 [**Para trabajar con python en Rstudio, una opción es la siguiente:**]{.ul}
+
+-   Definir un conda environment a utilizar. En este caso, se creó un environment específico para este proyecto. Para crear el mismo, se corre el siguiente chunk de r.
+
+```{r}
+#| label: create-conda-environment
+#| eval: false
+#| code-fold: false
+reticulate::conda_create(envname='tidypandas', python_version="3.9")
+```
+
+-   Se activa desde la terminal de Anaconda con conda activate tidypandas
+
+-   Se instalan los paquetes a utilizar. En este caso, se han instalado desde la terminal del conda env con los siguientes comandos:
+
+    -   [x] **numpy**: conda install numpy
+
+    -   [x] **pandas**: conda install pandas 🐼
+
+O mediante reticulate:
+    
+```{r}
+#| label: install-python-packages
+#| eval: false
+#| code-fold: false
+reticulate::conda_install(envname = 'tidypandas', 
+                          packages='numpy', 
+                          channel='conda-forge')
+
+reticulate::conda_install(envname = 'tidypandas',
+                          packages='pandas', 
+                          channel='conda-forge')
+```
+
+-   Luego de finalizar el proyecto es posible eliminar este environment.
+
+Se define que el environment a utilizar es el que ha sido creado:
+
+```{r}
+#| label: use-conda-environment
+#| eval: false
+#| code-fold: false
+reticulate::use_condaenv(condaenv = 'tidypandas', required = TRUE)
+```
+
+*Nota: esta versión del post se ejecutó con `reticulate::py_require()`, que instala los paquetes de Python necesarios sin crear un conda environment.*
+
+# Librerías 📚
+
+A continuación, se cargan las librerías utilizadas para elaborar este post.
+
+🔹 Las siguientes librerías de R se cargan utilizando un chunk de R:
+
+```{r}
+#| label: load-r-libraries
+#| code-fold: false
+library(reticulate)
+library(tidyverse)
+library(gt)
+library(patchwork)
+
+options(scipen=999)
+```
+
+🔹Se utiliza un chunk python para cargar las librerías de python:
+
+```{python}
+#| label: load-python-libraries
+#| code-fold: false
+import pandas as pd
+import numpy as np
+```
+
+# Datos 📊
+
+Para estos ejemplos, se utilizan datos obtenidos de Kaggle: [**IMDb movies extensive dataset**](https://www.kaggle.com/stefanoleone992/imdb-extensive-dataset)🎥.
+
+```{r}
+#| label: read-movies-data
+#| code-fold: false
+df <- read_csv('https://raw.githubusercontent.com/karbartolome/data/main/IMDb_df.csv', 
+               locale = readr::locale(encoding = "UTF-8")) 
+```
+
+```{r}
+#| label: remove-malformed-row
+#| echo: false
+df = df[-83918,]
+```
+
+```{r}
+#| label: remove-index-column
+#| echo: false
+df <- df %>% select(-...1)
+```
+
+Se visualizan las primeras observaciones:
+
+```{r}
+#| label: display-movies-data
+#| code-fold: false
+df %>% head(5) %>% gt() %>% 
+  tab_header('Datos', subtitle='IMDb movies extensive dataset') %>% 
+  opt_align_table_header(align='left')
+```
+
+# Caso 1: Cantidad de películas por año 📅
+
+Se presenta la misma manipulación de datos con **Tidyverse y Pandas** para generar un dataframe de cantidad de películas por año.
+
+-   **Filtro**: años no nulos
+
+-   **Agrupamiento**: año
+
+-   **Agregamiento**: cantidad de películas por año
+
+::: {.panelset}
+::: {.panel}
+## Tidyverse %\>% {.panel-name}
+
+```{r}
+#| label: films-per-year-tidyverse
+#| code-fold: false
+peliculas_por_año <- df %>% 
+  filter(!is.na(year)) %>% 
+  group_by(year) %>% 
+  summarise(number_of_films=n())
+```
+
+```{r}
+#| label: display-films-per-year-tidyverse
+#| echo: false
+peliculas_por_año %>% head(3) %>% gt() %>% 
+  tab_header(title='Cantidad de películas por año')
+```
+
+```{r}
+#| label: plot-films-per-year-tidyverse
+peliculas_por_año %>% 
+  ggplot(aes(x=year,y=number_of_films))+
+  geom_line(color='blue')+
+  theme_minimal()+
+  labs(x='Año',
+       y='Cantidad de películas',
+       title='Cantidad de películas por año')
+```
+:::
+
+::: {.panel}
+## Pandas 🐼 {.panel-name}
+
+```{python}
+#| label: films-per-year-pandas
+#| code-fold: false
+peliculas_por_anio = (r.df
+  .query('~year.isna()', engine='python')
+  .groupby('year', as_index=False)
+  .size()
+  .rename({'size':'number_of_films'}, axis=1)
+) 
+```
+
+```{r}
+#| label: display-films-per-year-pandas
+#| echo: false
+py$peliculas_por_anio %>% head(3) %>% gt() %>% 
+  tab_header(title='Cantidad de películas por año')
+```
+
+```{r}
+#| label: plot-films-per-year-pandas
+py$peliculas_por_anio %>% 
+  ggplot(aes(x=year,y=number_of_films))+
+  geom_line(color='blue')+
+  theme_minimal()+
+  labs(x='Año',y='Cantidad de películas',
+       title='Cantidad de películas por año')
+```
+:::
+:::
+
+# Caso 2: Cantidad y promedio de votos por país por año 📈
+
+👉 Se seleccionan los [8 países con más películas:]{.ul}
+
+```{r}
+#| label: select-frequent-countries
+#| code-fold: false
+paises_frecuentes <- df %>% 
+  count(country) %>% 
+  arrange(desc(n)) %>% 
+  head(8) %>% 
+  pull(country)
+```
+
+```{r}
+#| label: display-frequent-countries
+#| echo: false
+#| results: asis
+cat(paste0('*', paises_frecuentes, '*', collapse = ', '))
+```
+
+Los pasos a realizar son los siguientes:
+
+-   **Filtro**: 8 países más frecuentes
+-   **Agrupamiento:** país y año
+-   **Agregación**: promedio de votos y número de películas
+
+::: {.panelset}
+::: {.panel}
+## Tidyverse %\>% {.panel-name}
+
+```{r}
+#| label: votes-by-country-tidyverse
+#| code-fold: false
+peliculas_paises <- df %>% 
+  filter(country %in% paises_frecuentes) %>% 
+  group_by(country,year) %>% 
+  summarise(avg_vote = mean(avg_vote),
+            number = n()) 
+```
+
+```{r}
+#| label: display-votes-by-country-tidyverse
+#| echo: false
+peliculas_paises %>% ungroup() %>% head(3) %>% gt() %>% 
+  tab_header(title='Cantidad y promedio de votos por país y año')
+```
+
+```{r}
+#| label: plot-votes-by-country-tidyverse
+#| fig-height: 5
+p1 <- peliculas_paises %>% 
+  ggplot(aes(x = year, y = number)) +
+  geom_line(color='blue') +
+  scale_x_continuous()+
+  facet_wrap(~ country, nrow = 2)+
+  theme_minimal()+
+  labs(x='Año', y='Cantidad de películas',
+       title='Cantidad de películas por país y año')
+
+p2 <- peliculas_paises %>% 
+  ggplot(aes(x = year, y = avg_vote)) +
+  geom_line(color='red') +
+  scale_x_continuous()+
+  facet_wrap(~ country, nrow = 2)+
+  theme_minimal()+
+  labs(x='Año', y='Promedio de votos',
+       title='Promedio de votos por país y año')
+
+p1 / p2
+```
+:::
+
+::: {.panel}
+## Pandas 🐼 {.panel-name}
+
+```{python}
+#| label: votes-by-country-pandas
+#| code-fold: false
+paises_frecuentes = r.paises_frecuentes
+peliculas_paises = (r.df
+  .query("country.isin(@paises_frecuentes)",engine='python')
+  .groupby(['country','year'],as_index=False)
+  .agg(avg_vote=('avg_vote', 'mean'), 
+       number=('imdb_title_id', 'count'))
+)
+```
+
+```{r}
+#| label: display-votes-by-country-pandas
+#| echo: false
+py$peliculas_paises %>% head(3) %>% gt() %>% 
+  tab_header(title='Cantidad y promedio de votos por país y año')
+```
+
+```{r}
+#| label: plot-votes-by-country-pandas
+#| fig-height: 5
+p1 <- py$peliculas_paises %>% 
+  ggplot(aes(x = year, y = number)) +
+  geom_line(color='blue') +
+  scale_x_continuous()+
+  facet_wrap(~ country, nrow = 2)+
+  theme_minimal()
+
+p2 <- py$peliculas_paises %>% 
+  ggplot(aes(x = year, y = avg_vote)) +
+  geom_line(color='red') +
+  scale_x_continuous()+
+  facet_wrap(~ country, nrow = 2)+
+  theme_minimal()
+
+p1 / p2
+```
+:::
+:::
+
+# Caso 3: Votos y género 💃🕺
+
+-   **Filtro:** 8 países más frecuentes
+
+-   **Selección de columnas:** country, imdb_title_id, variables que incluyen "allages"
+
+-   **Eliminación de filas con valores nulos**
+
+-   **Creación de variable:** preferencia_masculina=1, representa películas en las cuales el promedio de votos masculinos es superior al promedio de votos femeninos
+
+-   **Agrupamiento:** country
+
+-   **Agregamiento**: promedio de votos masculinos y femeninos, número de observaciones, suma de preferencia_masculina (cantidad de películas con preferencia masculina)
+
+-   **Creación de variable:** % de preferencia_masculina en cada país
+
+-   **Eliminación de columna**: número de observaciones
+
+-   **Pivot_longer:** según país como ID
+
+::: {.panelset}
+::: {.panel}
+## Tidyverse %\>% {.panel-name}
+
+```{r}
+#| label: votes-by-gender-tidyverse
+#| code-fold: false
+genero <- df %>% 
+  filter(country %in% paises_frecuentes) %>% 
+  select(country, imdb_title_id, contains('allages')) %>% 
+  drop_na() %>% 
+  mutate(
+    preferencia_masculina = ifelse(males_allages_avg_vote>females_allages_avg_vote,
+    1,0)) %>% 
+  group_by(country) %>% 
+  summarise(avg_vote_male = mean(males_allages_avg_vote),
+            avg_vote_female = mean(females_allages_avg_vote),
+            observaciones = n(),
+            preferencia_masculina = sum(preferencia_masculina)) %>% 
+  mutate(preferencia_masculina = preferencia_masculina/observaciones*100) %>% 
+  select(-observaciones) %>% 
+  pivot_longer(-country) 
+```
+
+```{r}
+#| label: display-votes-by-gender-tidyverse
+#| echo: false
+genero %>% 
+  arrange(country, name) %>% 
+  head(3) %>% gt() %>% 
+  tab_header(title='Género y votos')
+```
+
+```{r}
+#| label: plot-votes-by-gender-tidyverse
+#| fig-height: 5
+genero %>% 
+  ggplot(aes(x=value, y=country, fill=country, color=name))+
+  geom_segment(aes(y=country, yend=country, x=0, xend=value, color=name), size=0.5) +
+  geom_point( size=3, fill=alpha("white", 0.3), alpha=0.9, shape=21, stroke=1) +
+  scale_fill_viridis_d(option='B')+
+  facet_wrap(~name, scales='free', nrow=3)+
+  theme_minimal()+
+  theme(legend.position='none')+
+  labs(x='Valor', y='País',
+       title='Promedio de votos femeninos y masculinos. % de preferencia masculina')
+```
+:::
+
+::: {.panel}
+## Pandas 🐼 {.panel-name}
+
+```{python}
+#| label: votes-by-gender-pandas
+#| code-fold: false
+genero = (r.df
+  .query("country.isin(@paises_frecuentes)",engine='python')
+  .filter(items = ['country','imdb_title_id']+r.df.filter(regex='allages').columns.tolist())
+  .dropna()
+  .assign(
+    preferencia_masculina = lambda x: np.where(x['males_allages_avg_vote']>x['females_allages_avg_vote'],1,0)
+  )
+  .groupby(['country'], as_index=False)
+  .agg(avg_votes_male   =('males_allages_avg_vote', 'mean'), 
+       avg_votes_female =('females_allages_avg_vote', 'mean'), 
+       observaciones=('imdb_title_id', 'count'),
+       preferencia_masculina = ('preferencia_masculina','sum')
+   )
+   .assign(preferencia_masculina = lambda x: x['preferencia_masculina']/x['observaciones']*100)
+   .drop(['observaciones'],axis=1)
+   .melt(id_vars='country')
+   .rename({'variable':'name'},axis=1)
+)
+```
+
+```{r}
+#| label: display-votes-by-gender-pandas
+#| echo: false
+py$genero %>% 
+  arrange(country, name) %>% 
+  head(3) %>% gt() %>% 
+  tab_header(title='Género y votos')
+```
+
+```{r}
+#| label: plot-votes-by-gender-pandas
+#| fig-height: 5
+py$genero %>% 
+  ggplot(aes(x=value, y=country, fill=country, color=name))+
+  geom_segment(aes(y=country, yend=country, x=0, xend=value, color=name), size=0.5) +
+  geom_point( size=3, fill=alpha("white", 0.3), alpha=0.9, shape=21, stroke=1) +
+  scale_fill_viridis_d(option='B')+
+  facet_wrap(~name, scales='free', nrow=3)+
+  theme_minimal()+
+  theme(legend.position='none') +
+  labs(x='Valor', y='País',
+       title='Promedio de votos femeninos y masculinos. % de preferencia masculina')
+```
+:::
+:::
+
+# Comentarios finales 📝
+
+Para quienes utilizan **Tidyverse** regularmente para manipulación de datos, **Pandas** puede parecer complejo al comienzo 🤯, debido a que [en la práctica habitual no se suele utilizar un enfoque ordenado]{.ul} 🙌. Que no se utilice este enfoque no significa que esto no sea posible. En este post se muestran algunos ejemplos de como hacerlo, mostrando las similitudes con Tidyverse.
+
+Esperamos que haya sido de utilidad, gracias por leernos 👏👏👏.
+
+## **Contactos** ✉
+
+Karina Bartolome, [Linkedin](https://www.linkedin.com/in/karinabartolome/), [Twitter](https://twitter.com/karbartolome), [Github](https://github.com/karbartolome), [Blogpost](https://karbartolome.github.io/blog/).
+
+Rafael Zambrano, [Linkedin](https://www.linkedin.com/in/rafael-zambrano/), [Twitter](https://twitter.com/rafa_zamr), [Github](https://github.com/rafzamb), [Blogpost](https://rafael-zambrano-blog-ds.netlify.app/).
