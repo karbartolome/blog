@@ -2,7 +2,7 @@
 
 Data Science blog posts
 
-⚠️ En desarrollo --> migración de [karbartolome-blog.netlify.app](https://karbartolome-blog.netlify.app/)
+⚠️ En desarrollo --> migración del blog anterior a [karbartolome.github.io/blog](https://karbartolome.github.io/blog/)
 
 ## Estado de la migración
 

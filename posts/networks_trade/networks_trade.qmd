@@ -1,14 +1,14 @@
 ---
 title: "Redes en el comercio internacional"
 description: |
-  Aplicación de la teoría de redes a las relaciones comerciales entre países. Este post busca describir un dashboard de redes comerciales que cree y, al mismo tiempo, probar el funcionamiento de python en Rstudio.
+  Aplicación de la teoría de redes a las relaciones comerciales entre países. Este post busca describir un dashboard de redes comerciales que creé y, al mismo tiempo, probar el funcionamiento de python en Rstudio.
 author:
   - first_name: "Karina"
     last_name: "Bartolomé"
 date: "2021-01-20"
 image: preview.jpeg
 twitter:
-  site: "@karbartolome"
+  site: '\@karbartolome'
   creator: "Karina Bartolomé"
 format:
   html:
@@ -34,7 +34,7 @@ py_require(c("pandas", "numpy", "pyvis"))
 
 # Introducción
 
-Este post indica cómo se generaron los grafos del dashboard 🚢 [Redes comerciales](https://redescomerciales.herokuapp.com/){.uri}. Por otro lado, se busca generar un informe en donde variables de entorno interactuan entre lenguajes (R y Python) desde el IDE Rstudio.
+Este post indica cómo se generaron los grafos del dashboard 🚢 **Redes comerciales**, que ya no está disponible online. Por otro lado, se busca generar un informe en donde variables de entorno interactúan entre lenguajes (R y Python) desde el IDE Rstudio.
 
 # 📚 Librerías
 
@@ -62,7 +62,7 @@ from pyvis.network import Network
 
 # 📊 Datos
 
-Los datos fueron obtenidos de tradestatistics[^1], un paquete que permite acceder a [api.tradestatistics.io](https://api.tradestatistics.io) de forma sencilla. Se realiza la lectura del dataframe con R, para utilizar el paquete **gt** para visualizar las tablas.
+Los datos fueron obtenidos de tradestatistics[^1] [@tradestatistics], un paquete que permite acceder a [api.tradestatistics.io](https://api.tradestatistics.io) de forma sencilla. Se realiza la lectura del dataframe con R, para utilizar el paquete **gt** para visualizar las tablas.
 
 [^1]: [tradestatistic package on CRAN](https://cran.r-project.org/web/packages/tradestatistics/index.html)
 
@@ -149,7 +149,7 @@ Se visualizan estos datos (generados con python) mediante código en R con **gt.
 ```{r}
 #| label: display-vertices
 py$vertices %>% head() %>% gt() %>% 
-  tab_header('Vertices')
+  tab_header('Vértices')
 ```
 
 Se generan los vértices faltantes (a pesar de no haber exportado es necesario definirlos para que luego tomen el color del continente al que pertenecen).
@@ -226,8 +226,7 @@ var options = {
   },
   "edges": {
        "color": {"inherit": true},
-       "smooth": {"type": "horizontal", 
-                  "type": "continuous",
+       "smooth": {"type": "continuous",
                   "forceDirection": "none", 
                   "roundness": 0},
        "arrows": {"to": {"enabled": true}},
@@ -275,7 +274,7 @@ El grafo se almacena como html:
 grafo_html = network.generate_html()
 ```
 
-La siguiente visualización es una de las visualizaciones incluidas en [Redes comerciales](https://redescomerciales.herokuapp.com/){.uri}. En este caso, para **Machines**, la sección con mayor valor de exportaciones en USD en 2018.
+La siguiente visualización es una de las visualizaciones incluidas en el dashboard **Redes comerciales**. En este caso, para **Machines**, la sección con mayor valor de exportaciones en USD en 2018.
 
 ```{r}
 #| label: display-network

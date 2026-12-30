@@ -206,7 +206,7 @@ Global
 
 Actualidad - 2020
 
--   [Blog personal](https://karbartolome-blog.netlify.app/)
+-   [Blog personal](https://karbartolome.github.io/blog/)
 -   [Blog de visualizaciones](https://karbartolome.netlify.app/)
 
 ### Paquetes

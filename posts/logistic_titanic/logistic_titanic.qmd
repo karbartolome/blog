@@ -364,7 +364,7 @@ performance::check_model(reg_log)
 
 ## Ecuación
 
-El paquete **{equatiomatic}**[^6] 📦permite obtener la ecuación del modelo. En este caso, el modelo está definido por:
+El paquete **{equatiomatic}**[^6] 📦 permite obtener la ecuación del modelo. En este caso, el modelo está definido por:
 
 [^6]: @equatiomatic
 
@@ -438,7 +438,7 @@ predicciones %>% mutate(.pred_1_manual = exp(fare * coeficiente + intercepto) /
 
 ## Visualización de la regresión logística
 
-Para entender el concepto de regresión logística, resulta intuitivo visualizarla gráficamente. En este caso, se presenta en el eje X la variable explicativa (fare) y en el eje Y la variable a predecir (survived). Se muestran 10 observaciones aleatorias con puntos negros. Además, se utiliza **stat_smooth()** de **{ggplot2}** 📦para estimar la curva del modelo de regresión logística. Notar que los valores predichos (puntos rojos) caen sobre la curva.
+Para entender el concepto de regresión logística, resulta intuitivo visualizarla gráficamente. En este caso, se presenta en el eje X la variable explicativa (fare) y en el eje Y la variable a predecir (survived). Se muestran 10 observaciones aleatorias con puntos negros. Además, se utiliza **stat_smooth()** de **{ggplot2}** 📦 para estimar la curva del modelo de regresión logística. Notar que los valores predichos (puntos rojos) caen sobre la curva.
 
 ```{r}
 #| label: plot-univariate-logistic-regression
@@ -586,7 +586,7 @@ Existen otros paquetes para calcular efectos marginales, por ejemplo **{mfx}** �
 mfx::logitmfx('survived ~ fare', data = training(splits), atmean = TRUE, robust = FALSE)
 ```
 
-# 7.Regresión logística multivariada
+# 7. Regresión logística multivariada
 
 ```{r}
 #| label: build-multivariate-workflow
@@ -694,7 +694,7 @@ efectos_marginales %>% select(any_of(cols_efectos)) %>% gt() %>% tab_header(titl
 
 Notar que, en este caso, se observan efectos marginales para variables numéricas y categóricas:
 
--   El efecto marginal de las variables numéricas, en el caso multivariado, es equivalente al mencionado en el caso univariado.
+-   En las variables numéricas, el efecto marginal se interpreta como en el caso univariado: es la derivada de la probabilidad estimada respecto de esa variable. La diferencia es que ahora se *mantiene constante el resto de las variables*, y su valor depende de los valores que toman todas ellas, no solo de la variable analizada.
 
 -   En las variables categóricas se analiza la *diferencia en probabilidad ante un cambio de categoría*.
 
@@ -925,7 +925,7 @@ En este post se mostraron algunas cuestiones vinculadas a regresiones logística
 
 # Contacto ✉
 
-Karina Bartolome, [Linkedin](https://www.linkedin.com/in/karinabartolome/), [Twitter](https://twitter.com/karbartolome), [Github](https://github.com/karbartolome), [Blogpost](https://karbartolome-blog.netlify.app/)
+Karina Bartolome, [Linkedin](https://www.linkedin.com/in/karinabartolome/), [Twitter](https://twitter.com/karbartolome), [Github](https://github.com/karbartolome), [Blogpost](https://karbartolome.github.io/blog/)
 
 # SessionInfo()
 

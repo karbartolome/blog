@@ -352,6 +352,14 @@ code:not(pre code) {
 	}
 }
 
+/* Margin asides: take no height in the page grid, so the text beside them leaves no gap */
+@media (min-width: 768px) {
+	main aside:not(.footnotes) {
+		height: 0;
+		overflow: visible;
+	}
+}
+
 /* Wide charts: scroll sideways on phones instead of shrinking until unreadable */
 @media (max-width: 767px) {
 	.cell-output-display :is(p, div):has(> img.figure-img:is([width="864"], [width="960"], [width="1152"], [width="1440"])) {
