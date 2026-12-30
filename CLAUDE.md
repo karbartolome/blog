@@ -1,0 +1,49 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Overview
+
+Personal data science blog: a Quarto website with posts in R (knitr) and Python (Jupyter), written in Spanish. It is being migrated from an older R Markdown/Distill blog (karbartolome-blog.netlify.app). There is no test suite, linter, CI workflow, or R/Python dependency lockfile; rendering is the validation step.
+
+## Commands
+
+```bash
+quarto preview                                                 # local site with live reload
+quarto render posts/markov_wages/markov_wages.qmd              # one post; always re-executes its code
+quarto render                                                  # whole site into docs/; uses frozen results
+quarto render posts/markov_wages/markov_wages.qmd --no-execute # check YAML/markdown without running code
+```
+
+`--no-execute` still writes to `docs/`, producing a page without fresh outputs. Do not commit that result.
+
+## Rendering and publishing
+
+- `docs/` is the rendered site (`output-dir`) and is committed for GitHub Pages. Never hand-edit it: change the source and re-render.
+- `_freeze/` stores execution results and is also committed. `posts/_metadata.yml` sets `freeze: true`, so a full `quarto render` does **not** pick up code changes in an already frozen post. Render that post individually, then commit its `.qmd`, `_freeze/` and `docs/` changes together.
+- A post with no `_freeze/` entry is executed during a full render, so its environment and data must be available. `pipelines_housing` currently has neither a freeze entry nor a rendered page.
+- `_freeze/` and `docs/posts/` contain leftovers from renamed posts (e.g. `subte_tabla`, `scikit-pipelines`) with no matching source in `posts/`.
+
+## Execution environment
+
+- Python posts name the Jupyter kernel `ds_model_1_0` in their front matter; it must be installed locally.
+- `.gitignore` excludes `*.csv`, `*.rds` and `.env`, so some post inputs exist only on the author's machine:
+  - `cluster_spotify`: `df.rds`
+  - `markov_wages`: `01_data/df_clean.csv` (rebuilt by the post's `eval: false` chunk)
+  - `pipelines_housing`: `data/train.csv` and `data/test.csv`
+- Other posts download their data at render time and need network access.
+- `cluster_spotify` reads `SPOTIFY_CLIENT_ID` and `SPOTIFY_CLIENT_SECRET` from the root `.env`; the chunks that call the API are `eval: false`.
+
+## Site structure
+
+- Configuration is layered: `_quarto.yml` (site) → `posts/_metadata.yml` (all posts) → post front matter. Most posts override the shared TOC depth and code-fold label.
+- `index.qmd` is an automatic listing of `posts/`, sorted by date. Each post lives in `posts/<slug>/<slug>.qmd` alongside its bibliography, `preview.png` and other assets.
+- `search-header.html` replaces Quarto's built-in search box with a custom one that reads `search.json` and shows only `posts/` results. It finds the site root through the `styles.css` link, so moving or renaming that file breaks search.
+- `math-template.html` is a copy of Quarto 1.4.553's HTML template that loads MathJax 3.2.2 with a pinned integrity hash. When upgrading Quarto or MathJax, review the template and update the hash.
+- The Titanic post embeds tinytable's JS/CSS (`portable = TRUE`) rather than loading it from a CDN. `third_party/` holds the licenses for the Quarto template and tinytable; keep them in step with version changes.
+
+## Post conventions
+
+- Slugs are short English `method_data` names (e.g. `markov_wages`), used for both the folder and the file. Prose and titles stay in Spanish.
+- Use `#|` chunk options, with a unique, descriptive kebab-case `label` on every R chunk.
+- To convert an `.Rmd` post, use the `convert-rmd2qmd` skill in `.claude/skills/`, which has the full conventions and checklist.

@@ -8,6 +8,8 @@ author:
     url: https://karbartolome.github.io/blog
 date: "2022-01-15"
 base_url: https://karbartolome.github.io/blog/posts/table_subway/
+aliases:
+  - /posts/subte_tabla/gcba_subte.html
 image: preview.png
 twitter:
   site: "@karbartolome"
