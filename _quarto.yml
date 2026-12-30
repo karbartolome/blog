@@ -21,6 +21,8 @@ format:
     theme: cosmo
     css: styles.css
     include-in-header: search-header.html
+    html-math-method: mathjax
+    template: math-template.html
 
 
 
