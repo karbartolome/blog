@@ -322,20 +322,7 @@ window.Quarto = {
   <li><a href="#estandarización-de-datos" id="toc-estandarización-de-datos" class="nav-link" data-scroll-target="#estandarización-de-datos">8. Estandarización de datos</a></li>
   <li><a href="#comentarios-finales" id="toc-comentarios-finales" class="nav-link" data-scroll-target="#comentarios-finales">Comentarios finales</a></li>
   <li><a href="#contacto" id="toc-contacto" class="nav-link" data-scroll-target="#contacto">Contacto ✉</a></li>
-  <li><a href="#sessioninfo" id="toc-sessioninfo" class="nav-link" data-scroll-target="#sessioninfo">SessionInfo()</a>
-  <ul>
-  <li><a href="#árbol-de-decisión" id="toc-árbol-de-decisión" class="nav-link" data-scroll-target="#árbol-de-decisión">Árbol de decisión</a></li>
-  <li><a href="#random-forest" id="toc-random-forest" class="nav-link" data-scroll-target="#random-forest">Random Forest</a></li>
-  <li><a href="#optimización-de-hiperparámetros" id="toc-optimización-de-hiperparámetros" class="nav-link" data-scroll-target="#optimización-de-hiperparámetros">Optimización de hiperparámetros</a>
-  <ul>
-  <li><a href="#randomsearch" id="toc-randomsearch" class="nav-link" data-scroll-target="#randomsearch">Randomsearch</a></li>
-  </ul></li>
-  </ul></li>
-  <li><a href="#interpretación-de-modelos" id="toc-interpretación-de-modelos" class="nav-link" data-scroll-target="#interpretación-de-modelos">Interpretación de modelos</a>
-  <ul>
-  <li><a href="#shap-values" id="toc-shap-values" class="nav-link" data-scroll-target="#shap-values">Shap values</a></li>
-  <li><a href="#lime" id="toc-lime" class="nav-link" data-scroll-target="#lime">Lime</a></li>
-  </ul></li>
+  <li><a href="#sessioninfo" id="toc-sessioninfo" class="nav-link" data-scroll-target="#sessioninfo">SessionInfo()</a></li>
   <li><a href="#bibliography" id="toc-bibliography" class="nav-link" data-scroll-target="#bibliography">Referencias</a></li>
   </ul>
 </nav>
@@ -142888,78 +142875,8 @@ function tinytable_rank_sorter(a, b, aRow, bRow, column, dir, sorterParams) {
 </div>
 </div>
 </div>
-<section id="árbol-de-decisión" class="level2">
-<h2 class="anchored" data-anchor-id="árbol-de-decisión">Árbol de decisión</h2>
-<div class="cell">
-<details class="code-fold">
-<summary>Mostrar código</summary>
-<div class="sourceCode cell-code" id="cb68"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb68-1"><a href="#cb68-1" aria-hidden="true" tabindex="-1"></a>model <span class="ot">&lt;-</span> parsnip<span class="sc">::</span><span class="fu">decision_tree</span>() <span class="sc">%&gt;%</span> <span class="fu">set_mode</span>(<span class="st">'classification'</span>) <span class="sc">%&gt;%</span></span>
-<span id="cb68-2"><a href="#cb68-2" aria-hidden="true" tabindex="-1"></a>  <span class="fu">set_engine</span>(<span class="st">'rpart'</span>, <span class="at">parms =</span> <span class="fu">list</span>(<span class="at">split =</span> <span class="st">"information"</span>))</span>
-<span id="cb68-3"><a href="#cb68-3" aria-hidden="true" tabindex="-1"></a>wf <span class="ot">&lt;-</span> <span class="fu">workflow</span>() <span class="sc">%&gt;%</span> <span class="fu">add_recipe</span>(preproc) <span class="sc">%&gt;%</span> <span class="fu">add_model</span>(model)</span>
-<span id="cb68-4"><a href="#cb68-4" aria-hidden="true" tabindex="-1"></a>wf_fit <span class="ot">&lt;-</span> wf <span class="sc">%&gt;%</span> <span class="fu">fit</span>(<span class="fu">training</span>(splits))</span>
-<span id="cb68-5"><a href="#cb68-5" aria-hidden="true" tabindex="-1"></a><span class="co"># Model explanation -------------------------------------------------------</span></span>
-<span id="cb68-6"><a href="#cb68-6" aria-hidden="true" tabindex="-1"></a>wf_fit <span class="sc">%&gt;%</span> <span class="fu">extract_fit_engine</span>() <span class="sc">%&gt;%</span> <span class="fu">rpart.plot</span>(<span class="at">roundint =</span> <span class="cn">FALSE</span>)</span>
-<span id="cb68-7"><a href="#cb68-7" aria-hidden="true" tabindex="-1"></a><span class="co"># Model evaluation metrics ------------------------------------------------</span></span>
-<span id="cb68-8"><a href="#cb68-8" aria-hidden="true" tabindex="-1"></a>wf_fit <span class="sc">%&gt;%</span> <span class="fu">augment</span>(<span class="fu">testing</span>(splits)) <span class="sc">%&gt;%</span></span>
-<span id="cb68-9"><a href="#cb68-9" aria-hidden="true" tabindex="-1"></a>  <span class="fu">roc_auc</span>(<span class="at">truth =</span> survived, <span class="at">estimate =</span> .pred_1, <span class="at">event_level=</span><span class="st">'second'</span>)</span></code><button title="Copiar al portapapeles" class="code-copy-button"><i class="bi"></i></button></pre></div>
-</details>
-</div>
-</section>
-<section id="random-forest" class="level2">
-<h2 class="anchored" data-anchor-id="random-forest">Random Forest</h2>
-</section>
-<section id="optimización-de-hiperparámetros" class="level2">
-<h2 class="anchored" data-anchor-id="optimización-de-hiperparámetros">Optimización de hiperparámetros</h2>
-<section id="randomsearch" class="level3">
-<h3 class="anchored" data-anchor-id="randomsearch">Randomsearch</h3>
-<div class="cell">
-<details class="code-fold">
-<summary>Mostrar código</summary>
-<div class="sourceCode cell-code" id="cb69"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb69-1"><a href="#cb69-1" aria-hidden="true" tabindex="-1"></a>model <span class="ot">&lt;-</span> parsnip<span class="sc">::</span><span class="fu">rand_forest</span>(<span class="at">mtry=</span><span class="fu">tune</span>(), <span class="at">trees=</span><span class="fu">tune</span>(), <span class="at">min_n=</span><span class="fu">tune</span>()) <span class="sc">%&gt;%</span> <span class="fu">set_mode</span>(<span class="st">'classification'</span>)</span>
-<span id="cb69-2"><a href="#cb69-2" aria-hidden="true" tabindex="-1"></a>wf <span class="ot">&lt;-</span> <span class="fu">workflow</span>() <span class="sc">%&gt;%</span> <span class="fu">add_recipe</span>(preproc) <span class="sc">%&gt;%</span> <span class="fu">add_model</span>(model)</span>
-<span id="cb69-3"><a href="#cb69-3" aria-hidden="true" tabindex="-1"></a>params <span class="ot">&lt;-</span> wf <span class="sc">%&gt;%</span> <span class="fu">extract_parameter_set_dials</span>() <span class="sc">%&gt;%</span></span>
-<span id="cb69-4"><a href="#cb69-4" aria-hidden="true" tabindex="-1"></a>  <span class="fu">update</span>(<span class="at">mtry=</span><span class="fu">mtry</span>(<span class="fu">c</span>(<span class="dv">1</span>, <span class="dv">13</span>)), <span class="at">trees=</span><span class="fu">trees</span>(), <span class="at">min_n=</span><span class="fu">min_n</span>())</span>
-<span id="cb69-5"><a href="#cb69-5" aria-hidden="true" tabindex="-1"></a><span class="fu">set.seed</span>(<span class="dv">42</span>)</span>
-<span id="cb69-6"><a href="#cb69-6" aria-hidden="true" tabindex="-1"></a>folds <span class="ot">&lt;-</span> <span class="fu">vfold_cv</span>(<span class="at">data=</span><span class="fu">training</span>(splits), <span class="at">v=</span><span class="dv">3</span>)</span>
-<span id="cb69-7"><a href="#cb69-7" aria-hidden="true" tabindex="-1"></a><span class="fu">set.seed</span>(<span class="dv">42</span>)</span>
-<span id="cb69-8"><a href="#cb69-8" aria-hidden="true" tabindex="-1"></a>gridsearch <span class="ot">&lt;-</span> wf <span class="sc">%&gt;%</span> <span class="fu">tune_grid</span>(folds,</span>
-<span id="cb69-9"><a href="#cb69-9" aria-hidden="true" tabindex="-1"></a>  <span class="at">grid =</span> params <span class="sc">%&gt;%</span> <span class="fu">grid_random</span>(<span class="at">size=</span><span class="dv">20</span>),</span>
-<span id="cb69-10"><a href="#cb69-10" aria-hidden="true" tabindex="-1"></a>  <span class="at">metrics =</span> <span class="fu">metric_set</span>(roc_auc, pr_auc, accuracy))</span>
-<span id="cb69-11"><a href="#cb69-11" aria-hidden="true" tabindex="-1"></a>gridsearch <span class="sc">%&gt;%</span> <span class="fu">collect_metrics</span>()</span>
-<span id="cb69-12"><a href="#cb69-12" aria-hidden="true" tabindex="-1"></a>gridsearch <span class="sc">%&gt;%</span> <span class="fu">autoplot</span>()</span>
-<span id="cb69-13"><a href="#cb69-13" aria-hidden="true" tabindex="-1"></a><span class="fu">show_best</span>(gridsearch)</span>
-<span id="cb69-14"><a href="#cb69-14" aria-hidden="true" tabindex="-1"></a>best_params <span class="ot">&lt;-</span> gridsearch <span class="sc">%&gt;%</span> <span class="fu">select_best</span>(<span class="at">metric =</span> <span class="st">"pr_auc"</span>)</span>
-<span id="cb69-15"><a href="#cb69-15" aria-hidden="true" tabindex="-1"></a>best_params</span>
-<span id="cb69-16"><a href="#cb69-16" aria-hidden="true" tabindex="-1"></a>final_wf <span class="ot">&lt;-</span> wf <span class="sc">%&gt;%</span> <span class="fu">finalize_workflow</span>(best_params)</span>
-<span id="cb69-17"><a href="#cb69-17" aria-hidden="true" tabindex="-1"></a>final_wf</span>
-<span id="cb69-18"><a href="#cb69-18" aria-hidden="true" tabindex="-1"></a>test_fit <span class="ot">&lt;-</span> final_wf <span class="sc">%&gt;%</span> <span class="fu">last_fit</span>(splits)</span></code><button title="Copiar al portapapeles" class="code-copy-button"><i class="bi"></i></button></pre></div>
-</details>
-</div>
-</section>
-</section>
-</section>
-<section id="interpretación-de-modelos" class="level1">
-<h1>Interpretación de modelos</h1>
-<section id="shap-values" class="level2">
-<h2 class="anchored" data-anchor-id="shap-values">Shap values</h2>
-<div class="cell">
-<details class="code-fold">
-<summary>Mostrar código</summary>
-<div class="sourceCode cell-code" id="cb70"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb70-1"><a href="#cb70-1" aria-hidden="true" tabindex="-1"></a><span class="fu">library</span>(DALEXtra)</span>
-<span id="cb70-2"><a href="#cb70-2" aria-hidden="true" tabindex="-1"></a>SHAP_wf <span class="ot">&lt;-</span> <span class="fu">explain_tidymodels</span>(</span>
-<span id="cb70-3"><a href="#cb70-3" aria-hidden="true" tabindex="-1"></a>  test_fit,</span>
-<span id="cb70-4"><a href="#cb70-4" aria-hidden="true" tabindex="-1"></a>  <span class="at">data =</span> <span class="fu">training</span>(splits),</span>
-<span id="cb70-5"><a href="#cb70-5" aria-hidden="true" tabindex="-1"></a>  <span class="at">y =</span> <span class="fu">training</span>(splits) <span class="sc">%&gt;%</span> <span class="fu">select</span>(survived),</span>
-<span id="cb70-6"><a href="#cb70-6" aria-hidden="true" tabindex="-1"></a>  <span class="at">new_data =</span> <span class="fu">testing</span>(splits)</span>
-<span id="cb70-7"><a href="#cb70-7" aria-hidden="true" tabindex="-1"></a>)</span></code><button title="Copiar al portapapeles" class="code-copy-button"><i class="bi"></i></button></pre></div>
-</details>
-</div>
-</section>
-<section id="lime" class="level2">
-<h2 class="anchored" data-anchor-id="lime">Lime</h2>
 
 
-</section>
 </section>
 <section id="bibliography" class="level1 unnumbered">
 

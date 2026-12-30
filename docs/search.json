@@ -98,41 +98,6 @@
     "text": "Predicciones condicionales ajustadas\n{marginaleffects} 📦 también incluye una función para visualizar las predicciones ajustadas en relación a uno o más predictores.\n\n\n\n1 variable\n\n\nMostrar código\nmarginaleffects::plot_predictions(reg_log_multivariada, condition = \"age\", type='response', conf_level=0.95)+\n  labs(title='P(survived | age)', y='survived')\n\n\n\n\n\n\n\n\n\n\n\n2 variables\n\n\nMostrar código\nmarginaleffects::plot_predictions(reg_log_multivariada, condition = c(\"age\", \"sex\"), type='response', conf_level=0.95)+\n    scale_color_manual(values=c(color_1, color_2))+\n    labs(title='P(survived | age, sex)',y='survived')\n\n\n\n\n\n\n\n\n\n\n\n3 variables\n\n\nMostrar código\nmarginaleffects::plot_predictions(reg_log_multivariada, condition = c(\"age\", \"sex\", \"pclass\"),\n         type='response', conf_level=0.95)+\n      scale_color_manual(values=c(color_1, color_2))+\n    labs(title='P(survived | age, sex, pclass)',y='survived')"
   },
   {
-    "objectID": "posts/logistic_titanic/logistic_titanic.html#árbol-de-decisión",
-    "href": "posts/logistic_titanic/logistic_titanic.html#árbol-de-decisión",
-    "title": "Probabilidad de sobrevivir al hundimiento del Titanic",
-    "section": "Árbol de decisión",
-    "text": "Árbol de decisión\n\n\nMostrar código\nmodel &lt;- parsnip::decision_tree() %&gt;% set_mode('classification') %&gt;%\n  set_engine('rpart', parms = list(split = \"information\"))\nwf &lt;- workflow() %&gt;% add_recipe(preproc) %&gt;% add_model(model)\nwf_fit &lt;- wf %&gt;% fit(training(splits))\n# Model explanation -------------------------------------------------------\nwf_fit %&gt;% extract_fit_engine() %&gt;% rpart.plot(roundint = FALSE)\n# Model evaluation metrics ------------------------------------------------\nwf_fit %&gt;% augment(testing(splits)) %&gt;%\n  roc_auc(truth = survived, estimate = .pred_1, event_level='second')"
-  },
-  {
-    "objectID": "posts/logistic_titanic/logistic_titanic.html#random-forest",
-    "href": "posts/logistic_titanic/logistic_titanic.html#random-forest",
-    "title": "Probabilidad de sobrevivir al hundimiento del Titanic",
-    "section": "Random Forest",
-    "text": "Random Forest"
-  },
-  {
-    "objectID": "posts/logistic_titanic/logistic_titanic.html#optimización-de-hiperparámetros",
-    "href": "posts/logistic_titanic/logistic_titanic.html#optimización-de-hiperparámetros",
-    "title": "Probabilidad de sobrevivir al hundimiento del Titanic",
-    "section": "Optimización de hiperparámetros",
-    "text": "Optimización de hiperparámetros\n\nRandomsearch\n\n\nMostrar código\nmodel &lt;- parsnip::rand_forest(mtry=tune(), trees=tune(), min_n=tune()) %&gt;% set_mode('classification')\nwf &lt;- workflow() %&gt;% add_recipe(preproc) %&gt;% add_model(model)\nparams &lt;- wf %&gt;% extract_parameter_set_dials() %&gt;%\n  update(mtry=mtry(c(1, 13)), trees=trees(), min_n=min_n())\nset.seed(42)\nfolds &lt;- vfold_cv(data=training(splits), v=3)\nset.seed(42)\ngridsearch &lt;- wf %&gt;% tune_grid(folds,\n  grid = params %&gt;% grid_random(size=20),\n  metrics = metric_set(roc_auc, pr_auc, accuracy))\ngridsearch %&gt;% collect_metrics()\ngridsearch %&gt;% autoplot()\nshow_best(gridsearch)\nbest_params &lt;- gridsearch %&gt;% select_best(metric = \"pr_auc\")\nbest_params\nfinal_wf &lt;- wf %&gt;% finalize_workflow(best_params)\nfinal_wf\ntest_fit &lt;- final_wf %&gt;% last_fit(splits)"
-  },
-  {
-    "objectID": "posts/logistic_titanic/logistic_titanic.html#shap-values",
-    "href": "posts/logistic_titanic/logistic_titanic.html#shap-values",
-    "title": "Probabilidad de sobrevivir al hundimiento del Titanic",
-    "section": "Shap values",
-    "text": "Shap values\n\n\nMostrar código\nlibrary(DALEXtra)\nSHAP_wf &lt;- explain_tidymodels(\n  test_fit,\n  data = training(splits),\n  y = training(splits) %&gt;% select(survived),\n  new_data = testing(splits)\n)"
-  },
-  {
-    "objectID": "posts/logistic_titanic/logistic_titanic.html#lime",
-    "href": "posts/logistic_titanic/logistic_titanic.html#lime",
-    "title": "Probabilidad de sobrevivir al hundimiento del Titanic",
-    "section": "Lime",
-    "text": "Lime"
-  },
-  {
     "objectID": "posts/logistic_titanic/logistic_titanic.html#footnotes",
     "href": "posts/logistic_titanic/logistic_titanic.html#footnotes",
     "title": "Probabilidad de sobrevivir al hundimiento del Titanic",
