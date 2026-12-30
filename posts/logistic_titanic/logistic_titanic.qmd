@@ -7,9 +7,6 @@ author:
     last_name: "Bartolomé"
 date: "2023-01-23"
 image: preview.png
-twitter:
-  site: "@karbartolome"
-  creator: "Karina Bartolomé"
 bibliography: bibliography.bib
 reference-section-title: "Referencias"
 draft: false
@@ -161,7 +158,7 @@ R <- recipe(survived ~ ., data = df) %>% step_rm(name, ticket, cabin) %>%
 R %>% corrplot::corrplot(method = 'circle', type = "lower", tl.cex = 1, addCoef.col = 'black')
 ```
 
-*Al incluir todas las categorías en la matriz de correlación, se observa por ejemplo que sex=male y sex=female tiene una correlación = -1, glm detecta esto y en el modelo elimina una de las categorías, ya que es redundante*.
+*Al incluir todas las categorías en la matriz de correlación, se observa por ejemplo que sex=male y sex=female tienen una correlación = -1: una categoría queda determinada por la otra. Por eso, al ajustar el modelo, R codifica los factores omitiendo una categoría de referencia (la primera, por defecto). Si se incluyeran todas, su suma sería siempre 1 y habría colinealidad perfecta con el intercepto*.
 
 :::
 :::
@@ -288,11 +285,19 @@ reg_log <- wf_fit %>% extract_fit_engine()
 
 ## Revisión del modelo: coeficientes y performance
 
-Se visualiza el modelo ajustado con distintas alternativas. Notar el parametro **exponentiate**, que permite visualizar los coeficientes en términos del **log(OR)** o sobre el **OR**, siendo **OR: odd ratio**.
+Se visualiza el modelo ajustado con distintas alternativas. Notar el parámetro **exponentiate**, que permite visualizar los coeficientes en términos del **log(OR)** o del **OR**, siendo **OR: odds ratio**.
+
+Conviene distinguir dos conceptos:
+
+-   **Odds**: $P/(1-P)$, el cociente entre la probabilidad de sobrevivir y la de no sobrevivir. Su logaritmo, **log-odds** o *logit*, es lo que la regresión logística modela como función lineal de las variables.
+
+-   **Odds ratio (OR)**: el cociente entre dos odds. $e^{\beta_{1}}$ es el OR asociado a un incremento de una unidad en fare, por lo que $\beta_{1}$ es un log(OR).
+
+El intercepto no es un log(OR), sino el log-odds cuando fare = 0. Su exponencial es el odds en ese punto, aunque las tablas lo muestren en la columna OR.
 
 <aside>
 
-Disgresión: función exponencial :
+Digresión: función exponencial:
 
 ```{r}
 #| label: exponential-function-plot
@@ -343,12 +348,11 @@ modelsummary::modelsummary(list("Regresión logística univariada" = reg_log))
 ::: panel
 ### {performance} 📦 {.panel-name}
 
-Se utiliza el paquete **{performance}** 📦 para evaluar el modelo calibrado. Este es uno de los paquetes contenidos en el ecosistema **{easystats}**[^5]**.**
+Se utiliza el paquete **{performance}** 📦 para evaluar el modelo ajustado. Este es uno de los paquetes contenidos en el ecosistema **{easystats}**[^5]**.**
 
 ```{r}
 #| label: univariate-model-diagnostics
 #| code-fold: false
-#| column: page
 #| fig-width: 10
 performance::check_model(reg_log)
 ```
@@ -370,16 +374,16 @@ reg_log %>% extract_eq(var_colors = c(fare = color_2),
   greek_colors = c(color_1, color_2), subscript_colors = c(color_2))
 ```
 
-Utilizando **use_coef=TRUE**, se visualiza la ecuación estimada (con los coeficientes obtenidos del modelo calibrado):
+Utilizando **use_coef=TRUE**, se visualiza la ecuación estimada (con los coeficientes obtenidos del modelo ajustado):
 
 ```{r}
 #| label: univariate-estimated-equation
 reg_log %>% extract_eq(use_coef = TRUE, var_colors = c(fare = color_2))
 ```
 
-## Inferencias
+## Predicciones
 
-Dado un modelo ajustado, se realizan inferencias:
+Dado un modelo ajustado, se realizan predicciones:
 
 -   predicción de clase: 0=no sobrevivió, 1=sobrevivió
 
@@ -387,12 +391,12 @@ Dado un modelo ajustado, se realizan inferencias:
 
 ```{r}
 #| label: univariate-test-predictions
-inferencias <- wf_fit %>% augment(testing(splits)) %>%
+predicciones <- wf_fit %>% augment(testing(splits)) %>%
   select(survived, .pred_0, .pred_1, .pred_class, fare)
-inferencias %>% head(6) %>% gt() %>% fmt_number(where(is.numeric))
+predicciones %>% head(6) %>% gt() %>% fmt_number(where(is.numeric))
 ```
 
-Mediante el coeficiente asociado a la variable fare y el intercepto de la regresión, es posible estimar manualmente la probabilidad de supervivencia. A partir de la ecuación del log(OR) se obtiene la ecuación de P en términos de X:
+Mediante el coeficiente asociado a la variable fare y el intercepto de la regresión, es posible estimar manualmente la probabilidad de supervivencia. A partir de la ecuación del log-odds (logit) se obtiene la ecuación de P en términos de X:
 
 $$
 \log[ \frac {P}{ 1 - P}] = \alpha + \beta_{1}(\operatorname{fare})
@@ -426,7 +430,7 @@ Notar que en ambos casos se obtienen las mismas predicciones:
 
 ```{r}
 #| label: compare-manual-and-model-predictions
-inferencias %>% mutate(.pred_1_manual = exp(fare * coeficiente + intercepto) /
+predicciones %>% mutate(.pred_1_manual = exp(fare * coeficiente + intercepto) /
   (1 + exp(fare * coeficiente + intercepto))) %>% head(6) %>%
   select(survived, .pred_1, .pred_1_manual, fare) %>% gt() %>%
   fmt_number(where(is.numeric), decimals = 2)
@@ -434,7 +438,7 @@ inferencias %>% mutate(.pred_1_manual = exp(fare * coeficiente + intercepto) /
 
 ## Visualización de la regresión logística
 
-Para entender el concepto de regresión logística, resulta intuitivo visualizarla gráficamente. En este caso, se presenta en el eje X la variable explicativa (fare) y en el eje Y la variable a predecir (survived). Se muestran 30 observaciones aleatorias con puntos negros. Además, se utiliza **stat_smooth()** de **{ggplot2}** 📦para estimar la curva del modelo de regresión logística. Notar que los valores predichos (puntos rojos) caen sobre la curva.
+Para entender el concepto de regresión logística, resulta intuitivo visualizarla gráficamente. En este caso, se presenta en el eje X la variable explicativa (fare) y en el eje Y la variable a predecir (survived). Se muestran 10 observaciones aleatorias con puntos negros. Además, se utiliza **stat_smooth()** de **{ggplot2}** 📦para estimar la curva del modelo de regresión logística. Notar que los valores predichos (puntos rojos) caen sobre la curva.
 
 ```{r}
 #| label: plot-univariate-logistic-regression
@@ -443,7 +447,7 @@ Para entender el concepto de regresión logística, resulta intuitivo visualizar
 #| fig-width: 10
 #| fig-height: 4
 set.seed(1234)
-inferencias %>% sample_n(10) %>% ggplot(aes(x = fare, y = as.numeric(survived) - 1)) +
+predicciones %>% sample_n(10) %>% ggplot(aes(x = fare, y = as.numeric(survived) - 1)) +
   geom_point(alpha = 0.4) +
   stat_smooth(data = training(splits), method = "glm",
     method.args = list(family = "binomial"), se = FALSE,
@@ -463,17 +467,17 @@ inferencias %>% sample_n(10) %>% ggplot(aes(x = fare, y = as.numeric(survived) -
 Se busca estimar la derivada parcial de la probabilidad estimada ante una variación en X (fare):
 
 $$
-dy/dx =\frac{\beta e^{\alpha + \beta{X}}}{[1+e^{(\alpha + \beta{X}))}]^2}
+dy/dx =\frac{\beta e^{\alpha + \beta{X}}}{[1+e^{\alpha + \beta{X}}]^2}
 $$
 
 El paquete **{marginaleffects}** 📦 permite estimar este efecto a partir del modelo. Tal como se observó en el gráfico de la regresión logística, la pendiente no es constante a lo largo de la curva. Esto se ve representado en la derivada, que cambia ante distintos valores de X. Por esta razón, para el efecto marginal existen diversas alternativas:
 
--   Evaluar el efecto marginal en un valor de X
+-   Evaluar el efecto marginal en un valor de X (por ejemplo, en su media)
 -   Evaluar el efecto marginal promedio
 
 ### Efecto marginal dado un valor de X
 
-Se realiza el cálculo manual, asumiendo que la variable X (fare) toma un valor de \$200
+Se realiza el cálculo manual, asumiendo que la variable X (fare) toma un valor de \$100
 
 ```{r}
 #| label: calculate-marginal-effect-function
@@ -506,7 +510,9 @@ efectos_marginales %>% select(any_of(cols_efectos)) %>% gt() %>% tab_header(titl
 
 Gráficamente, **el efecto marginal en un punto representa la pendiente de la recta tangente a la curva en ese punto**. A continuación se visualiza el efecto marginal para 2 valores de la variable fare (50 y 250).
 
-Notar que, si un individuo pagó 50, si hubiera incrementado un poco su pago la probabilidad de supervivencia hubiera aumentado más que si un individuo que pagó 250 hubiera incrementado su pago en la misma cantidad.
+Notar que la pendiente es mayor en 50 que en 250: una misma diferencia pequeña en la tarifa se asocia a una mayor diferencia en la probabilidad estimada de supervivencia entre pasajeros que pagaron cerca de 50 que entre quienes pagaron cerca de 250.
+
+Esto describe una **asociación, no un efecto causal**: no implica que pagar más hubiera aumentado la probabilidad de sobrevivir. La tarifa está relacionada con otras características, como la clase del pasajero, y su coeficiente es casi nulo al incluirlas en el modelo multivariado (sección 7).
 
 ```{r}
 #| label: plot-point-marginal-effects
@@ -519,7 +525,7 @@ valor_predicho_1 <- predict(reg_log, data.frame(fare = valor_1), type = 'respons
 em_1 <- efecto_marginal(intercepto, coeficiente, valor_1)
 valor_predicho_2 <- predict(reg_log, data.frame(fare = valor_2), type = 'response')
 em_2 <- efecto_marginal(intercepto, coeficiente, valor_2)
-inferencias %>% ggplot(aes(x = fare, y = as.numeric(survived) - 1)) + geom_point(alpha = 0.4) +
+predicciones %>% ggplot(aes(x = fare, y = as.numeric(survived) - 1)) + geom_point(alpha = 0.4) +
   stat_smooth(data = preproc %>% prep() %>% juice(), method = "glm",
     method.args = list(family = "binomial"), se = FALSE, show.legend = FALSE, color = 'red') +
   geom_vline(xintercept = 0) +
@@ -552,17 +558,17 @@ inferencias %>% ggplot(aes(x = fare, y = as.numeric(survived) - 1)) + geom_point
 
 ### Efecto marginal en la media
 
-Si se utiliza la función para calcular el efecto marginal promedio de la variable **fare** sobre la probabilidad:
+Se utiliza la función **slopes()** con **newdata = 'mean'** para calcular el efecto marginal de la variable **fare** sobre la probabilidad, evaluado en la media de fare. No debe confundirse con el efecto marginal promedio, que promedia los efectos de todas las observaciones y se calcula más adelante para el modelo multivariado:
 
 ```{r}
-#| label: estimate-average-marginal-effect
+#| label: estimate-marginal-effect-at-mean
 #| code-fold: false
 efectos_marginales <- reg_log %>% slopes(newdata = 'mean',
   conf_level = 0.95, slope = 'dydx')
 ```
 
 ```{r}
-#| label: display-average-marginal-effect
+#| label: display-marginal-effect-at-mean
 #| code-fold: true
 efectos_marginales %>%
   select(any_of(cols_efectos)) %>%
@@ -573,11 +579,11 @@ efectos_marginales %>%
 
 Notar que se está considerando el efecto marginal en términos de derivada parcial. Es posible utilizar la función para estimar el efecto marginal en términos de **elasticidades o semi-elasticidades (eyex, eydx, dyex)**.
 
-Existen otros paquetes para calcular efectos marginales, por ejemplo **{mfx}** 📦. Se observa que los resultados son equivalentes.
+Existen otros paquetes para calcular efectos marginales, por ejemplo **{mfx}** 📦. Al utilizar los mismos datos de entrenamiento y evaluar en la media (atmean = TRUE), se observa que los resultados son equivalentes.
 
 ```{r}
 #| label: compare-mfx-marginal-effects
-mfx::logitmfx('survived ~ fare', data=df, atmean = TRUE, robust = FALSE)
+mfx::logitmfx('survived ~ fare', data = training(splits), atmean = TRUE, robust = FALSE)
 ```
 
 # 7.Regresión logística multivariada
@@ -605,6 +611,8 @@ reg_log_multivariada <- wf_fit %>% extract_fit_engine()
 ```
 
 Se visualiza el modelo ajustado. Notar que, en las variables categóricas, una de las categorías es omitida y se estiman los coeficientes restantes.
+
+La variable **pclass** (1, 2 o 3) representa categorías ordenadas, pero en este caso se incluye como **numérica**. Por eso tiene un único coeficiente, lo que supone que el cambio en el log-odds es el mismo al pasar de primera a segunda clase que de segunda a tercera. Una alternativa es convertirla en factor, lo que permite estimar un coeficiente para cada clase respecto de la de referencia.
 
 ::: l-body
 ::: panelset
@@ -643,6 +651,8 @@ reg_log_multivariada %>% extract_eq(use_coef=TRUE, wrap = TRUE, terms_per_line=1
 ```
 
 ## Predicción en la media
+
+Con **newdata = "mean"**, {marginaleffects} construye una observación representativa: utiliza la media de las variables numéricas y la moda de las categóricas. Notar que las variables numéricas que solo toman valores enteros (pclass, sib_sp y parch) se **redondean al entero más cercano**, por lo que no es exactamente la media de los datos. Por ejemplo, la media de pclass es 2.31, pero se utiliza 2.
 
 ```{r}
 #| label: multivariate-prediction-at-means
@@ -688,7 +698,7 @@ Notar que, en este caso, se observan efectos marginales para variables numérica
 
 -   En las variables categóricas se analiza la *diferencia en probabilidad ante un cambio de categoría*.
 
-El efecto marginal en la media es equivalente a tomar la observación promedio (apm, calculada anteriormente) y verificar el efecto marginal en ese punto (efecto marginal en la media):
+El efecto marginal en la media es equivalente a tomar la observación representativa (apm, calculada anteriormente, con las variables enteras redondeadas) y verificar el efecto marginal en ese punto (efecto marginal en la media):
 
 ```{r}
 #| label: calculate-multivariate-marginal-effects-at-mean-row
@@ -822,9 +832,63 @@ marginaleffects::plot_predictions(reg_log_multivariada, condition = c("age", "se
 :::
 :::
 
+## Evaluación en train y test
+
+Hasta acá, los modelos se analizaron con los datos de entrenamiento. Para estimar cómo funcionarían con pasajeros no vistos, se comparan sus métricas en ambas particiones. 
+
+-   **Accuracy**: proporción de pasajeros clasificados correctamente, prediciendo que sobreviven si la probabilidad estimada es mayor a 0.5.
+
+-   **AUC (ROC)**: capacidad del modelo para ordenar a los pasajeros según su probabilidad de sobrevivir (0.5 = orden al azar, 1 = orden perfecto).
+
+Como referencia, se incluye un modelo que siempre predice la clase mayoritaria (no sobrevivió).
+
+```{r}
+#| label: evaluate-models-train-test
+preproc_fit <- preproc %>% prep()
+particiones <- list(
+  Train = bake(preproc_fit, new_data = training(splits)),
+  Test = bake(preproc_fit, new_data = testing(splits))
+)
+modelos <- list(
+  'Referencia (clase mayoritaria)' = glm(survived ~ 1, family = binomial, data = particiones$Train),
+  'Regresión univariada' = reg_log,
+  'Regresión multivariada' = reg_log_multivariada
+)
+metricas <- expand_grid(modelo = names(modelos), particion = names(particiones)) %>%
+  mutate(resultado = map2(modelo, particion, function(m, p) {
+    datos <- particiones[[p]]
+    prob <- predict(modelos[[m]], newdata = datos, type = 'response')
+    clase <- factor(if_else(prob > 0.5, '1', '0'), levels = c('0', '1'))
+    tibble(
+      Accuracy = yardstick::accuracy_vec(datos$survived, clase),
+      # El evento de interés (sobrevivió = 1) es el segundo nivel del factor
+      AUC = yardstick::roc_auc_vec(datos$survived, prob, event_level = 'second')
+    )
+  })) %>%
+  unnest(resultado)
+```
+
+```{r}
+#| label: display-train-test-metrics
+metricas %>%
+  pivot_wider(names_from = particion, values_from = c(Accuracy, AUC)) %>%
+  gt() %>%
+  tab_spanner(label = 'Accuracy', columns = starts_with('Accuracy')) %>%
+  tab_spanner(label = 'AUC', columns = starts_with('AUC')) %>%
+  cols_label(modelo = 'Modelo', ends_with('Train') ~ 'Train', ends_with('Test') ~ 'Test') %>%
+  tab_header(title = 'Métricas en train y test') %>%
+  fmt_number(where(is.numeric), decimals = 2)
+```
+
+Notar que:
+
+-   El modelo multivariado supera al univariado y a la referencia en ambas particiones. El univariado mejora poco la accuracy respecto de predecir siempre la clase mayoritaria.
+
+-   En el modelo multivariado, la accuracy es similar en train y test, pero el AUC es menor en test. Esto puede indicar cierto sobreajuste, aunque también puede deberse al azar de la partición: test tiene solo 135 pasajeros, por lo que sus métricas son poco precisas. Una alternativa para obtener estimaciones más estables es utilizar validación cruzada.
+
 # 8. Estandarización de datos
 
-Si se busca entender cuáles son las variables que más impactan sobre la supervivencia, es necesario aplicar una estandarización de los datos.. Para realizar la estandarización, se utiliza la función **step_normalize()** de **{recipes}** que aplica la siguiente transformación sobre cada una de las variables explicativas:
+Los coeficientes de las variables numéricas dependen de su unidad de medida, por lo que sus magnitudes no son directamente comparables entre sí. Una alternativa para compararlas es estandarizar los datos: cada coeficiente pasa a representar el efecto de un incremento de un desvío estándar. Esto no hace comparables a las variables categóricas, cuyos coeficientes siguen representando un cambio de categoría (0 a 1). Para realizar la estandarización, se utiliza la función **step_normalize()** de **{recipes}** que aplica la siguiente transformación sobre cada una de las variables explicativas numéricas:
 
 $$
 Z = \frac{X - \mu}{\sigma}
@@ -851,13 +915,13 @@ Notar que:
 
 -   Los coeficientes asociados a variables categóricas no cambiaron, dado que estas variables se mantienen en su formato original: entran al modelo como dummies (0,1).
 
--   Los coeficientes de las variables numéricas tienen ciertos cambios en magnitud, ya que ahora representan la variación en log(OD) en relación al incremento en una únidad en la variable numérica normalizada.
+-   Los coeficientes de las variables numéricas tienen ciertos cambios en magnitud, ya que ahora representan la variación en el log-odds ante un incremento de una unidad en la variable normalizada, es decir, de un desvío estándar en la variable original.
 
 -   AIC, BIC, Log-likelihood, RMSE, se mantienen todos iguales.
 
 # Comentarios finales
 
-En este post mostraron algunas cuestiones vinculadas a regresiones logísticas en R. Cualquier comentario, duda o sugerencia es bienvenida!
+En este post se mostraron algunas cuestiones vinculadas a regresiones logísticas en R. Todos los comentarios, dudas o sugerencias son bienvenidos!
 
 # Contacto ✉
 

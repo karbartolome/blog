@@ -234,6 +234,14 @@ figure img,
 	max-width: 100%;
 }
 
+/* Quarto left-aligns figures by default */
+main img.figure-img,
+main p > img.img-fluid:only-child {
+	display: block;
+	margin-left: auto;
+	margin-right: auto;
+}
+
 figcaption,
 .figure-caption {
 	color: var(--distill-muted);

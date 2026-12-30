@@ -6,10 +6,10 @@ author:
   - first_name: "Karina"
     last_name: "Bartolomé"
 date: "2022-12-04"
-base_url: https://karbartolome.github.io/blog/posts/markov_salarios
+base_url: https://karbartolome.github.io/blog/posts/markov_wages/markov_wages.html
 image: preview.png
 twitter:
-  site: "@karbartolome"
+  site: '\@karbartolome'
   creator: "Karina Bartolomé"
 format:
   html:
@@ -217,7 +217,7 @@ df_markov %>%
 
 # 5. Visualización de la transición entre segmentos
 
-Previo a la construcción de la matriz de transición sobre los 4 segmentos definidos, se visualiza el **grafo de la transición de estados entre 2019 y 2021**. Utilizando **{igraph}** 📦[^2] se genera un **grafo dirigido** en donde cada **nodo** (o vértice) representa un estado. El **vértice** de origen es segmento salarial en 2019 y el de destino al segmento salarial en 2020. Los ejes representan la proporción de individuos que, habiendo iniciado en 2019 en un estado, transicionan a otro estado en 2021. 
+Previo a la construcción de la matriz de transición sobre los 4 segmentos definidos, se visualiza el **grafo de la transición de estados entre 2019 y 2021**. Utilizando **{igraph}** 📦[^2] se genera un **grafo dirigido** en donde cada **nodo** (o vértice) representa un estado. El **vértice** de origen es segmento salarial en 2019 y el de destino al segmento salarial en 2021. Las aristas representan la proporción de individuos que, habiendo iniciado en 2019 en un estado, transicionan a otro estado en 2021. 
 
 Notar que la suma de estas proporciones = 1 para cada uno de los estados. Es decir, si un individuo parte de salario bajo puede transicionar a salario medio, alto, sin salario registrado o mantenerse en salario bajo.
 
@@ -333,7 +333,7 @@ data.frame(mc$estimate@transitionMatrix) %>%
   opt_align_table_header('left') 
 ```
 
-Es posible visualizar la **matriz de transición en forma de grafo**. Esta matriz es similar a la que se contruyó con **{igraph} 📦**. Sin embargo, esta matriz considera la transición en 2 pasos (años), mientras que en la visualización inicial se había considerado la generación del grafo a partir de un origen (2019) y destino (2021).
+Es posible visualizar la **matriz de transición en forma de grafo**. Esta matriz es similar a la que se contruyó con **{igraph} 📦**. Sin embargo, esta matriz considera la transición en 1 paso (un año), estimada a partir de las transiciones 2019-2020 y 2020-2021 en conjunto, mientras que en la visualización inicial se había considerado la transición en 2 años, a partir de un origen (2019) y destino (2021).
 
 ```{r}
 #| fig-height: 6
@@ -422,6 +422,8 @@ data.frame(mc_2y@transitionMatrix) %>%
                            rows = 2)
   )
 ```
+
+⚠️ Este cálculo supone que la probabilidad de transición depende solo del estado actual (**propiedad de Markov**) y que se mantiene constante en el tiempo. En los datos, la proporción observada de individuos que pasaron de salario bajo en 2019 a salario alto en 2021 fue de 5% (ver el primer grafo), menor al 7% estimado por el modelo. Esto sugiere que la historia salarial previa también influye: quienes recién alcanzan un salario alto tienen menos probabilidad de mantenerlo que quienes ya lo tenían.
 
 
 
