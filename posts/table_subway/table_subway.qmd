@@ -307,7 +307,7 @@ Se cargan los datos del geojson de barrios de la Ciudad Autónoma de Buenos Aire
 #| label: "map-neighborhoods"
 #| message: false
 # Mapa barrios CABA
-caba <- st_read('http://cdn.buenosaires.gob.ar/datosabiertos/datasets/barrios/barrios.geojson', quiet = TRUE) %>% 
+caba <- st_read('https://cdn.buenosaires.gob.ar/datosabiertos/datasets/barrios/barrios.geojson', quiet = TRUE) %>% 
   mutate(barrio=str_to_title(BARRIO))
 
 mapa <- ggplot()+

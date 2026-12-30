@@ -1,0 +1,451 @@
+---
+title: Crea tu propio festival
+description: |
+  Generación de un flyer de un festival a partir de datos de Spotify personales (artistas más escuchados)
+author:
+  - first_name: Karina
+    last_name: Bartolomé
+date: '2022-11-29'
+image: preview.png
+twitter:
+  site: '@karbartolome'
+  creator: Karina Bartolomé
+format:
+  html:
+    toc: true
+    toc-depth: 5
+    code-fold: true
+    code-summary: "Mostrar código"
+draft: false
+categories: [cluster, plot, r, spotify]
+---
+
+# Instafest
+
+Hace unos días se difundió el uso de una aplicación para generar un flyer de un festival ficticio a partir de datos de tus artistas más escuchados en Spotify. Esto me llevó a querer reproducir el análisis en R. 
+
+A continuación se presentan los pasos para generar el flyer de tu festival:
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(echo = TRUE, 
+                      eval = TRUE,
+                      warning = FALSE, 
+                      message = FALSE)
+
+options(scipen=999)
+
+env_file <- ".env"
+while (!file.exists(env_file) && dirname(env_file) != env_file) {
+  env_file <- file.path("..", env_file)
+}
+if (file.exists(env_file)) readRenviron(env_file)
+```
+
+
+# 1. Librerías y definiciones
+
+```{r}
+#| label: load-packages
+library(spotifyr)
+library(tidyverse)
+library(tibble)
+library(tidymodels)
+library(gt)
+library(broom)
+library(ggimage)
+library(ggwordcloud)
+library(showtext)
+library(ggtext)
+```
+
+> Definición de fuente a utilizar para el texto:
+
+```{r}
+#| label: configure-font
+font_add_google(name = "Slackey", family = "custom_font")
+showtext_auto()
+```
+
+Para poder acceder a datos de Spotify, se utilizará el paquete **{spotifyr}** 📦. Realizamos un taller desde **RladiesBA** sobre el tema: [Creando tablas en {gt} con Spotify API & Bad Bunny
+](https://karbartolome.github.io/gt-spotify/01_slides/rladies_gt_spotify.html) e incluimos un [Documento de configuración de credenciales](https://github.com/karbartolome/gt-spotify/blob/main/Pasos%20previos%20al%20taller%20gt%20%2B%20spotify.pdf)
+
+> Definición de credenciales para la conexión a la API de Spotify:
+
+```{r}
+#| label: configure-spotify-credentials
+#| eval: false
+client_id <- Sys.getenv("SPOTIFY_CLIENT_ID")
+client_secret <- Sys.getenv("SPOTIFY_CLIENT_SECRET")
+
+if (!nzchar(client_id) || !nzchar(client_secret)) {
+  stop("Set SPOTIFY_CLIENT_ID and SPOTIFY_CLIENT_SECRET in the blog-root .env file.")
+}
+
+access_token <- get_spotify_authorization_code(
+  client_id = client_id,
+  client_secret = client_secret,
+  scope = "user-top-read"
+)
+```
+
+
+
+# Data
+
+Se obtiendn datos de los 50 artistas más escuchados en el mediano plazo:
+
+```{r}
+#| label: fetch-top-artists
+#| eval: false
+df <- get_my_top_artists_or_tracks(
+  type = "artists",
+  time_range = "medium_term",
+  limit = 50,
+  authorization = access_token
+)
+```
+
+```{r}
+#| label: save-artist-data
+#| eval: false
+#| echo: false
+saveRDS(df, 'df.rds')
+```
+
+```{r}
+#| label: load-artist-data
+#| echo: false
+df <- readRDS('df.rds')
+```
+
+Los artistas aparecen en orden de más a menos escuchado. Se visualizan los 🎶 **5 artistas más escuchados** 🎶 :
+
+```{r}
+#| label: preview-top-artists
+df %>%
+  select(name, genres, followers.total) %>%
+  janitor::clean_names() %>% 
+  head(5) %>% 
+  rowwise() %>%
+  mutate(genres = paste(genres, collapse = ', ')) %>%
+  ungroup %>%
+  gt() %>% 
+  tab_header(title=md('**Artistas más escuchados** en el mediano plazo')) %>% 
+  opt_align_table_header('left') %>% 
+  fmt_number(all_numeric(), decimals=2)
+```
+
+# Transformaciones 
+
+Para poder generar el flyer, se busca clusterizar a los artistas en 3 grupos (días del festival). Se realizan algunas transformaciones iniciales para poder utilizar estos datos para generar la clusterización. 
+
+EL primer paso consiste en generar variables a partir de cada una de las listas de géneros incluidas en cada artista. Luego, se pivotean los datos para obtener un registro por artista. Habiendo obtenido la tabla en formato correcto, se imputan los valores faltantes con 0. De esta forma, se cuenta con una matriz, en donde cada columna es un genero y cada fila es un artista. Si el artista pertenece a un género aparece un 1, y un 0 en caso contrario. 
+
+```{r}
+#| label: transform-artist-genres
+df_clusters <- df %>%
+  
+  select(artist = name, genres) %>%
+  
+  unnest_longer(genres) %>%
+  
+  mutate(value = 1) %>%
+  
+  pivot_wider(id_cols = artist,
+              names_from = genres,
+              values_from = value) %>%
+  
+  mutate(across(where(is.numeric), ~ ifelse(is.na(.), 0, 1))) %>%
+  
+  left_join(df %>% select(followers.total, artist = name) %>%
+              rownames_to_column('relevance')) %>%
+  
+  janitor::clean_names()
+```
+
+Visualizando las primeras 2 observaciones:
+
+```{r}
+#| label: preview-clustering-data
+df_clusters %>% head(2) %>% gt()
+```
+
+Se observa que el dataframe final cuenta con 102 variables para las 50 observaciones que se intentará clusterizar: 
+
+```{r}
+#| label: inspect-clustering-data-dimensions
+dim(df_clusters)
+```
+
+# Modelado
+
+## Preprocesamiento
+ 
+Se utiliza **{tidymodels}** 📦 para generar una receta simple de preprocesamiento de datos. En este caso, eliminando variables con varianza cercana a 0: 
+
+```{r}
+#| label: define-preprocessing-recipe
+preproc <- recipe( ~ ., data = df_clusters) %>%
+  
+  update_role(artist, new_role = 'id') %>%
+  
+  step_rm(followers_total, relevance) %>%
+  
+  step_nzv(all_numeric()) 
+```
+
+Se transforman los datos con la receta de preproecsamiento:
+
+```{r}
+#| label: preprocess-artist-data
+df_processed <- preproc %>%
+  prep() %>%
+  juice()
+```
+
+Ahora se cuenta con solo 27 variables para las 50 observaciones:
+
+```{r}
+#| label: inspect-processed-data-dimensions
+dim(df_processed)
+```
+
+## Clustering
+
+Se utiliza el algoritmo **kmeans** para segmentar a los artistas en 3 grupos (3 centroides):
+
+```{r}
+#| label: cluster-artists
+set.seed(1234)
+artists_clusters <- df_processed %>%
+  column_to_rownames('artist') %>%
+  kmeans(centers = 3)
+```
+
+Se utiliza la función **augment()** del paquete **{broom}** 📦, incluido en tidymodels, para concatenar la columna de cluster al df original:
+
+```{r}
+#| label: augment-cluster-results
+df_final <- broom::augment(artists_clusters, df_clusters)
+```
+
+```{r}
+#| label: count-artists-by-cluster
+df_final %>% 
+  group_by(.cluster) %>% 
+  summarise(n=n())
+```
+
+
+# Flyer
+
+Para la generación del flyer se utiliza {ggplot2} 📦. Antes de generar el gráfico, es necesario realizar ciertas transformaciones iniciales:
+
+1. Se obtienen los ids de relevancia del artista en cada uno de los clusters:
+
+```{r}
+#| label: prepare-flyer-order
+df_flyer <- df_final %>% 
+  
+  select(artist, .cluster, relevance) %>%
+  
+  group_by(.cluster) %>% 
+  
+  mutate(relevance = match(artist, unique(artist))) %>%
+  
+  ungroup()
+```
+
+Notar que, por ejemplo, Las Ligas Menores es el segundo artista más escuchado pero aparecen con relevance = 1. Esto se da porque es el artista más escuchado dentro del cluster=2 (al cual se asignó la banda en el momento de la clusterización).
+
+```{r}
+#| label: preview-flyer-order
+df_flyer %>% 
+  DT::datatable()
+```
+
+Luego de haber generado el orden de relevancia de cada artista en cada cluster, se definen los labels (tamaños del texto de cada artista en el flyer). Para ello, se considera que los artistas con relevance==1 serán los que aparezcan arriba de todo, con un tamaño mayor. Luego vendrá una fila con los siguientes 3 artistas más relevantes por clusters. Luego otra fila y así hasta incluir a todos. Dentro de esta sección, se utiliza html para generar los labels que correspondan. 
+
+```{r}
+#| label: create-artist-flyer-labels
+df_flyer <- df_flyer %>% 
+  
+  mutate(label = case_when(
+    relevance==1~paste0(artist,'<br>'),
+    relevance==4~paste0(artist,'<br>'),
+    relevance==9~paste0(artist,'<br>'),
+    TRUE ~ paste0(artist,' ◇ '))
+  ) %>% 
+  
+  mutate(label = case_when(
+    relevance<=1~paste0("<span style = 'color: white; font-size: 30px'>", label,' </span>'),
+    relevance<=4~paste0("<span style = 'color: white; font-size: 20px'>", label,' </span>'),
+    relevance<=9~paste0("<span style = 'color: white; font-size: 15px'>", label,' </span>'),
+    TRUE ~ paste0("<span style = 'color: white; font-size: 10px'>", label,' </span>'))  
+  ) 
+```
+
+Finalmente, **se agrupa por artista** para colapsar los labels en un único registro por día (cluster):
+
+```{r}
+#| label: combine-flyer-labels
+df_flyer <- df_flyer %>% 
+  
+  group_by(dia=.cluster) %>% 
+  
+  summarise(label=paste(label, collapse=' ')) %>% 
+  
+  ungroup() 
+```
+
+Ahora sí, teniendo el dataframe en el formato necesario para el Flyer se crea el **ggplot** final ✨:
+
+```{r}
+#| label: create-festival-flyer
+font_color = 'white'
+
+p <- df_flyer %>%
+  
+  ggplot(aes(x = 0.5, y = 0.5, label = label)) +
+    geom_richtext(label.color = font_color, fill = NA) +
+    facet_wrap( ~ paste0('Día ', dia), nrow = 3) +
+    ylim(c(0, 1)) +
+    labs(title = 'GGFEST 2023',
+         caption = 'Invita R')
+```
+
+Se añaden ciertos aspectos de **estilo** al plot:
+
+```{r}
+#| label: style-festival-flyer
+p <- p +
+  theme_void() +
+  theme(
+    plot.margin = unit(c(7, 0, 12, 0), "cm"),
+    strip.text = element_text(
+      colour = font_color, size = 20,
+      family = 'custom_font'
+    ),
+    text = element_text(),
+    plot.title = element_text(
+      family = 'custom_font',
+      hjust = 0.5,
+      size = 40,
+      color = font_color,
+      margin = margin(0, 0, 30, 0)
+    ),
+    plot.caption = element_text(
+      hjust = 0.8,
+      size = 10,
+      color = font_color
+    ),
+    panel.spacing.y = unit(0, "lines")
+  )
+```
+
+Para visualizarlo, se colorea el fondo (dado que el color del texto es blanco):
+
+```{r}
+#| label: preview-flyer-background
+#| fig-width: 10
+#| fig-height: 10
+#| eval: false
+p + theme(plot.background = element_rect(fill='#53358f'))
+```
+
+```{r}
+#| label: save-flyer-with-solid-background
+#| eval: false
+#| echo: false
+showtext_auto(enable = TRUE)
+showtext_opts(dpi=350)
+ggsave(
+  'ggfest_raw.png',
+  plot = p + theme(
+    plot.margin = unit(c(3, 0, 5, 0), "cm"),
+    strip.text = element_text(
+      colour = font_color,
+      size = 20,
+      family = 'custom_font'
+    ),
+    plot.background = element_rect(fill = '#53358f')
+  ),
+  height = 10,
+  width=10, scale=1
+)
+```
+
+```{r}
+#| label: include-flyer-preview
+#| echo: false
+#| fig-align: center
+#| out-width: 100%
+knitr::include_graphics('ggfest_raw.png')
+```
+
+Se añade una **imagen como fondo del gráfico**:
+
+```{r}
+#| label: apply-local-flyer-background
+#| eval: false
+#| echo: false
+plot_with_background <- p %>% 
+  ggbackground(background='ggfest_blank.png')
+```
+
+```{r}
+#| label: apply-remote-flyer-background
+#| eval: false
+plot_with_background <- p %>% 
+  ggbackground(background='https://raw.githubusercontent.com/karbartolome/instafest/main/ggfest_blank.png')
+```
+
+# Save flyer
+
+Para guardar el flyer, se utiliza la funcíón **ggsave()** de **{ggplot2}** 📦:
+
+```{r}
+#| label: save-festival-flyer
+#| eval: false
+showtext_auto(enable = TRUE)
+showtext_opts(dpi=1000)
+ggsave('ggfest.png', 
+       plot=plot_with_background, 
+       height=25, width=25, scale=1
+)
+```
+
+
+```{r}
+#| label: include-final-flyer
+#| echo: false
+#| fig-align: center
+#| out-width: 100%
+knitr::include_graphics('ggfest.png')
+```
+
+# Comentarios finales
+
+En este post se mostró una alternativa de clusterización para generar el flyer. Opciones de clusterización más avanzadas podrían llevar a una mejor segmentación. Cualquier comentario es bienvenido!
+
+## Contacto ✉
+
+Karina Bartolome, [Linkedin](https://www.linkedin.com/in/karinabartolome/), [Twitter](https://twitter.com/karbartolome), [Github](https://github.com/karbartolome), [Blogpost](https://karbartolome-blog.netlify.app/)
+
+
+
+# SessionInfo()
+
+```{r}
+#| label: session-info
+sessioninfo::package_info() %>% 
+  filter(attached==TRUE) %>% 
+  select(package, loadedversion, date, source) %>% 
+  gt() %>% 
+  tab_header(title='Paquetes utilizados',
+             subtitle='Versiones') %>% 
+  opt_align_table_header('left')
+```
+

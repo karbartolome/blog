@@ -2,8 +2,12 @@
   {
     "listing": "/index.html",
     "items": [
+      "/posts/logistic_titanic/logistic_titanic.html",
       "/posts/markov_wages/markov_wages.html",
-      "/posts/table_subway/table_subway.html"
+      "/posts/cluster_spotify/cluster_spotify.html",
+      "/posts/pipelines_housing/pipelines_housing.html",
+      "/posts/table_subway/table_subway.html",
+      "/posts/multivariate_poverty/multivariate_poverty.html"
     ]
   }
 ]

@@ -1,0 +1,254 @@
+---
+title: "Pipelines en Scikit-Learn: datos de German Credit"
+description: |
+  Preprocesamiento de datos de crédito con pipelines de Scikit-Learn.
+author: "Karina Bartolomé"
+date: "2022-06-16"
+lang: es
+image: ../scikitlearn/tidy_scikit.png
+twitter:
+  site: "@karbartolome"
+  creator: "Karina Bartolomé"
+format:
+  html:
+    toc: true
+    toc-depth: 5
+    code-fold: true
+    code-summary: "Mostrar código"
+bibliography: bib.bib
+draft: true
+categories:
+  - Python
+  - Scikit-Learn
+  - Preprocessing
+  - Pipelines
+  - Classification
+jupyter: 
+  kernelspec:
+    name: "ds_model_1_0"
+    language: "python"
+    display_name: "Python (ds_model_1_0)"
+execute:
+  echo: false
+  warning: false
+  code-fold: false
+  layout-align: center
+---
+
+# Introducción
+
+Se habla mucho de **tidymodels**[^1] 📦 (R) y **scikit-learn**[^2] 📦 (Python) para el ajuste de modelos estadísticos o de aprendizaje automático. En este post se presenta el uso de pipelines para el preprocesamiento de datos. El ejemplo se implementa en Python con **scikit-learn**, sin depender de reticulate ni de un entorno de R.
+
+[^1]: @tidymodels
+
+[^2]: @scikit-learn
+
+Se incluyen los siguientes temas:
+
+- Lectura y preparación de datos
+- Partición en train y test
+- Pipeline de imputación de valores faltantes
+- Comparación de los datos antes y después del preprocesamiento
+
+# Entorno de Python 🐍
+
+Los bloques de código de este documento utilizan un kernel de Python mediante Jupyter. Seleccioná el kernel que quieras usar al ejecutar el documento; el archivo no fija uno en sus metadatos.
+
+El entorno necesita `numpy`, `pandas` y `scikit-learn`. Los nombres de las columnas se normalizan con la biblioteca estándar de Python.
+
+# Librerías 📚
+
+```{python}
+#| label: load-python-packages
+import numpy as np
+import pandas as pd
+import re
+
+from sklearn.compose import ColumnTransformer
+from sklearn.impute import SimpleImputer
+from sklearn.model_selection import train_test_split
+from sklearn.pipeline import Pipeline
+
+pd.set_option("display.max_columns", 20)
+pd.set_option("display.max_rows", 20)
+```
+
+# Datos 📊
+
+Se utilizarán datos de German Credit. El archivo se obtiene desde un repositorio público:
+
+```{python}
+#| label: define-data-source
+url = "https://raw.githubusercontent.com/ajinkyalahade/Credit-Risk-EDA-and-Modeling./master/german_credit_data.csv"
+```
+
+Se añade un identificador numérico para cada registro y se generan valores faltantes aleatorios en la variable edad (`age`) para contar con nulos en una variable continua.
+
+```{python}
+#| label: load-and-prepare-credit-data
+random_seed = 42
+rng = np.random.default_rng(random_seed)
+
+raw_df = pd.read_csv(url)
+
+# El CSV incluye una columna de índice que no forma parte de los datos.
+index_columns = [column for column in raw_df.columns if column.lower().startswith("unnamed:")]
+if index_columns:
+    raw_df = raw_df.drop(columns=index_columns)
+
+# Normaliza los nombres de columnas a minúsculas con palabras separadas por guiones bajos.
+raw_df.columns = [
+  re.sub(r"[^a-z0-9]+", "_", str(column).strip().lower()).strip("_")
+  for column in raw_df.columns
+]
+df = raw_df
+df.insert(0, "id", np.arange(1, len(df) + 1))
+
+missing_age_ids = rng.choice(df["id"], size=250, replace=False)
+df.loc[df["id"].isin(missing_age_ids), "age"] = np.nan
+df["risk"] = df["risk"].map({"bad": 1, "good": 0})
+
+print(f"En total hay {len(df):,} observaciones.")
+```
+
+Se visualizan las primeras observaciones:
+
+```{python}
+#| label: preview-credit-data
+df.head(2)
+```
+
+# EDA
+
+Análisis exploratorio de los datos: tipos de variables, valores faltantes y estadísticas descriptivas.
+
+```{python}
+#| label: explore-credit-data
+eda_summary = pd.DataFrame({
+    "dtype": df.dtypes.astype(str),
+    "missing": df.isna().sum(),
+    "missing_pct": (df.isna().mean() * 100).round(2),
+    "unique": df.nunique(dropna=True),
+})
+eda_summary
+```
+
+```{python}
+#| label: summarize-numeric-variables
+df.describe(include="all").T
+```
+
+# Partición en train y test ✂️
+
+Para la partición se utiliza `train_test_split()` de scikit-learn. Se estratifica por la variable objetivo para mantener una proporción similar de cada clase en los dos conjuntos.
+
+Se observa la cantidad y proporción de observaciones de cada tipo:
+
+```{python}
+#| label: inspect-target-balance
+df["risk"].value_counts(dropna=False).rename_axis("risk").to_frame("count").assign(
+    proportion=lambda table: table["count"] / len(df)
+)
+```
+
+Se separan las variables predictoras (`X`) de la variable objetivo (`y`) y se generan los conjuntos de entrenamiento y evaluación:
+
+```{python}
+#| label: split-training-and-test-data
+X = df.drop(columns="risk")
+y = df["risk"].to_numpy()
+
+X_train, X_test, y_train, y_test = train_test_split(
+    X,
+    y,
+    test_size=0.3,
+    random_state=random_seed,
+    stratify=y,
+)
+
+print(f"Observaciones en train: {len(X_train):,}")
+print(f"Observaciones en test:  {len(X_test):,}")
+print(f"Clase target en train: {(y_train == 1).sum():,}")
+print(f"Clase no target en train: {(y_train == 0).sum():,}")
+```
+
+# Preprocesamiento ⚙️
+
+En **tidymodels** se pueden definir recetas y workflows para ajustar el preprocesamiento con los datos de entrenamiento y aplicar esos mismos parámetros a los datos de evaluación. En Python, una alternativa equivalente es utilizar los transformadores de **scikit-learn** dentro de un `Pipeline`.
+
+Se identifican las variables categóricas y numéricas. El identificador se excluye del preprocesamiento porque no es una variable predictora.
+
+```{python}
+#| label: identify-variable-types
+categorical_columns = X.select_dtypes(include=["object", "category"]).columns.tolist()
+numeric_columns = X.select_dtypes(include=["number"]).columns.tolist()
+numeric_columns.remove("id")
+
+print(f"Variables categóricas: {categorical_columns}")
+print(f"Variables numéricas:   {numeric_columns}")
+```
+
+## Pipeline simple: imputación
+
+Se imputan los valores faltantes de las variables numéricas con la mediana de cada variable y los valores faltantes de las variables categóricas con la categoría más frecuente. Los imputadores se ajustan únicamente con el conjunto de entrenamiento.
+
+```{python}
+#| label: define-imputation-pipeline
+numeric_preprocessor = SimpleImputer(strategy="median")
+categorical_preprocessor = SimpleImputer(strategy="most_frequent")
+
+preprocessor = ColumnTransformer(
+    transformers=[
+        ("numericas", numeric_preprocessor, numeric_columns),
+        ("categoricas", categorical_preprocessor, categorical_columns),
+    ],
+    remainder="drop",
+    verbose_feature_names_out=False,
+)
+
+imputation_pipeline = Pipeline(
+    steps=[("preprocesamiento", preprocessor)]
+)
+```
+
+Se ajusta el pipeline con los datos de entrenamiento y se transforman los datos de evaluación. El identificador se conserva aparte para poder reconocer cada observación.
+
+```{python}
+#| label: fit-and-transform-pipeline
+imputation_pipeline.fit(X_train)
+
+X_test_processed = pd.DataFrame(
+    imputation_pipeline.transform(X_test),
+    columns=imputation_pipeline.get_feature_names_out(),
+    index=X_test.index,
+)
+X_test_processed.insert(0, "id", X_test["id"])
+
+X_test_processed.head()
+```
+
+En los datos originales de evaluación había valores faltantes:
+
+```{python}
+#| label: inspect-original-missing-values
+X_test[["id", "age", "saving_accounts", "checking_account"]].head(5)
+```
+
+Luego de aplicar el pipeline, esas mismas variables ya no tienen valores faltantes:
+
+```{python}
+#| label: inspect-imputed-values
+X_test_processed[["id", "age", "saving_accounts", "checking_account"]].head(5)
+```
+
+Se verifica que el preprocesamiento haya imputado los valores faltantes de las variables incluidas:
+
+```{python}
+#| label: verify-imputation
+missing_after_preprocessing = X_test_processed[
+    numeric_columns + categorical_columns
+].isna().sum()
+missing_after_preprocessing
+```
+
+La salida esperada es cero para cada variable procesada. El pipeline puede reutilizarse para transformar datos nuevos con los parámetros estimados exclusivamente a partir de `X_train`.

@@ -1,0 +1,932 @@
+---
+title: "Probabilidad de sobrevivir al hundimiento del Titanic"
+description: |
+  Aplicando todo lo que sé sobre modelos de regresión logística en R utilizando el dataset de Titanic
+author:
+  - first_name: "Karina"
+    last_name: "Bartolomé"
+date: "2023-01-23"
+image: preview.png
+twitter:
+  site: "@karbartolome"
+  creator: "Karina Bartolomé"
+bibliography: bibliography.bib
+reference-section-title: "Referencias"
+draft: false
+categories:
+  - R
+  - Stats
+format:
+  html:
+    toc: true
+    toc-depth: 5
+    code-fold: true
+    code-summary: "Mostrar código"
+---
+
+# Introducción
+
+El objetivo de este post es aplicar todo lo posible sobre el **🚢 dataset de Titanic**. Al ser un dataset muy fácil de interpretar, se busca que los conceptos sean entendidos fácilmente.
+
+➡️Para más información sobre este dataset: [Competencia de Kaggle: Titanic - Machine Learning from Disaster](https://www.kaggle.com/c/titanic)
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(echo = TRUE, eval = TRUE, warning = FALSE, message = FALSE)
+options(scipen=999)
+```
+
+```{r}
+#| label: enable-panelset
+#| echo: false
+xaringanExtra::use_panelset()
+```
+
+# 1. Librerías y definiciones
+
+Se cargan las **librerías** a utilizar.
+
+```{r}
+#| label: load-libraries-and-colors
+library(tidyverse)
+library(gt)
+library(gtsummary)
+library(skimr)
+library(tidymodels)
+library(modelsummary)
+library(equatiomatic)
+library(marginaleffects)
+ggplot2::theme_set(theme_bw())
+color_1 = '#cc5058'
+color_2 = '#6250cc'
+```
+
+# 2. Datos
+
+Los datos corresponden a un caso conocido en términos de modelos de clasificación. La idea es utilizar un dataset simple, con efectos "esperables" de cada variable, para entender mejor los conceptos.
+
+Se busca estimar la **probabilidad de que un pasajero del Titanic sobreviva al hundimiento**, dadas sus características: *edad, género, tarifa, tipo del boleto*, entre otras.
+
+```{r}
+#| label: import-and-clean-titanic-data
+url <- 'https://raw.githubusercontent.com/datasciencedojo/datasets/master/titanic.csv'
+df <- read_csv(url) %>% janitor::clean_names() %>%
+  mutate(across(all_of(c('sex', 'embarked')), ~ as.factor(.)))
+```
+
+Un primer aspecto relevante en este tipo de modelos es la definición de la **variable a predecir**. En este caso, se busca predecir cuán probable es que un individuo sobreviva al hundimiento. Para ello, **se transforma a la variable de supervivencia (survived) en un factor con 2 niveles (0 y 1)**. *El nivel 1 es el segundo nivel*. Esto es importante para que los coeficientes estimados en la regresión sean interpretados correctamente: un coeficiente positivo indicaría que determinada variable incrementa la probabilidad de supervivencia.
+
+```{r}
+#| label: set-survival-factor-levels
+df <- df %>% mutate(survived = factor(survived, levels=c('0','1')))
+```
+
+Al visualizar los niveles de la variable de tipo factor, se observa que el primer nivel es 0 y el segundo es 1.
+
+```{r}
+#| label: inspect-survival-levels
+df$survived %>% levels()
+```
+
+# 3. Análisis exploratorio
+
+El entendimiento de los datos es fundamental para ajustar cualquier modelo. En este caso, al ser un modelo de clasificación se realiza un análisis exploratorio general y luego un análisis específico, en relación a la variable a predecir: survived.
+
+## 📊EDA general
+
+::: l-body
+::: panelset
+::: panel
+### EDA {.panel-name}
+
+Seleccionar las distintas opciones para análisis exploratorio general.
+:::
+
+::: panel
+### {skimr} 📦 {.panel-name}
+
+{skimr}[^1] permite realizar un análisis exploratorio global con una función:
+
+```{r}
+#| label: general-eda-skimr
+skim(df)
+```
+:::
+
+::: panel
+### {modelsummary} 📦 {.panel-name}
+
+{modelsummary}[^2] es una alternativa muy similar a {skimr}
+
+```{r}
+#| label: general-eda-modelsummary-all
+modelsummary::datasummary_skim(df)
+```
+
+```{r}
+#| label: general-eda-modelsummary-categorical
+modelsummary::datasummary_skim(df, type="categorical")
+```
+:::
+
+::: panel
+### summary {.panel-name}
+
+R base incluye una función para análisis exploratorio general: summary()
+
+```{r}
+#| label: general-eda-summary
+df %>% summary()
+```
+:::
+
+::: panel
+### Matriz de correlación {.panel-name}
+
+```{r}
+#| label: predictor-correlation-matrix
+#| fig-width: 6
+#| fig-height: 6
+# Matriz de correlaciones de Pearson
+R <- recipe(survived ~ ., data = df) %>% step_rm(name, ticket, cabin) %>%
+  step_impute_mode(all_nominal_predictors()) %>% step_impute_median(all_numeric_predictors()) %>%
+  step_dummy(all_nominal_predictors(), one_hot = TRUE) %>% prep() %>% juice() %>%
+  select(where(is.numeric), -passenger_id) %>% cor()
+R %>% corrplot::corrplot(method = 'circle', type = "lower", tl.cex = 1, addCoef.col = 'black')
+```
+
+*Al incluir todas las categorías en la matriz de correlación, se observa por ejemplo que sex=male y sex=female tiene una correlación = -1, glm detecta esto y en el modelo elimina una de las categorías, ya que es redundante*.
+
+:::
+:::
+:::
+
+[^1]: @skimr
+
+[^2]: @modelsummary
+
+## 🔬EDA para modelos de clasificación
+
+Considerando que se busca predecir la supervivencia, en este caso se presentan algunas alternativas para evaluar la relación de cada variable con la variable a predecir.
+
+::: l-body
+::: panelset
+::: panel
+### EDA {.panel-name}
+
+Seleccionar alguna alternativa para visualizar un análisis de cada variable en relación a la variable a predecir (survived).
+:::
+
+::: panel
+### {gtsummary}📦 {.panel-name}
+
+**{gtsummary}**[^3] define qué estadísticos mostrar en relación al tipo de variable que se considera, aunque también se puede definir manualmente.
+
+Es posible añadir la cantidad de observaciones totales (add_n) y los p-valores (add_p). Los p-valores hacen referencia al tipo de test que se realiza para comparar la variable entre los segmentos analizados. Esto también puede ser definido manualmente.
+
+```{r}
+#| label: classification-eda-gtsummary
+tbl_summary(df %>% select(-name, -cabin, -ticket), by = survived, ) %>%
+  add_n() %>% add_p() %>% modify_header(label = "**Variable**") %>% bold_labels()
+```
+:::
+
+::: panel
+### {modelsummary} 📦 {.panel-name}
+
+Con **{modelsummary}** se puede obtener algo similar:
+
+```{r}
+#| label: classification-eda-modelsummary-balance
+modelsummary::datasummary_balance( ~ survived, data = df)
+```
+:::
+:::
+:::
+
+[^3]: @gtsummary
+
+# 4. Partición en train y test
+
+Se realiza una partición del dataframe en 2:
+
+-   Datos para entrenamiento: 85% de los datos
+
+-   Datos para evaluación: 15% de los datos
+
+La partición se realiza en forma estratificada por la variable a predecir (survived).
+
+```{r}
+#| label: split-training-and-test-data
+set.seed(42)
+splits <- initial_split(data = df, prop = 0.85, strata = survived)
+```
+
+# 5. Preprocesamiento
+
+Tal como se observó en el análisis exploratorio, existen valores faltantes. Se genera una receta de preprocesamiento de datos previo al modelado. Para ello, se utiliza el paquete **{recipes} 📦**, incluido en **{tidymodels}**[^4]**📦**.
+
+[^4]: @tidymodels
+
+*Decidí no utilizar los pasos de normalización de variables ni generación de variables dummies para contar con el dataset en el formato más similar al original posible para la interpretación final de los resultados.*
+
+```{r}
+#| label: define-preprocessing-recipe
+#| code-fold: false
+preproc <- recipe(survived ~ ., data = training(splits)) %>%
+  update_role(passenger_id, new_role = 'id') %>% step_rm(name, ticket, cabin) %>%
+  step_impute_mode(all_nominal_predictors()) %>% step_impute_median(all_numeric_predictors()) %>%
+  step_other(all_nominal_predictors(), threshold = 0.05)
+```
+
+Se visualizan los datos luego de las transformaciones:
+
+```{r}
+#| label: inspect-preprocessed-data
+preproc %>% prep() %>% juice() %>% glimpse()
+```
+
+# 6. Regresión logística univariada
+
+Se parte de una regresión logística univariada. Tomando el enfoque de **{tidymodels}** 📦, se define que se utilizará un **modelo de regresión logística**.
+
+```{r}
+#| label: define-logistic-regression-model
+#| code-fold: false
+model <- parsnip::logistic_reg() %>% set_mode('classification') %>% set_engine('glm')
+```
+
+El **workflow (o pipeline de modelado)** incluye la receta de transformaciones de preprocesamiento y el modelo. En este caso, *se toma el preprocesador definido anteriormente, sumando un paso adicional que permite seleccionar una única variable (fare) como variable explicativa del modelo, dado que en este caso se busca definir un modelo univariado*.
+
+```{r}
+#| label: build-univariate-workflow
+#| code-fold: false
+wf <- workflow() %>% add_recipe(preproc %>% step_select(all_outcomes(), fare, skip = TRUE)) %>% add_model(model)
+```
+
+Se ajusta el modelo a los datos de la partición de entrenamiento.
+
+```{r}
+#| label: fit-univariate-workflow
+#| code-fold: false
+wf_fit <- wf %>% fit(training(splits))
+```
+
+Se extrae la regresión logística del pipeline.
+
+```{r}
+#| label: extract-univariate-logistic-model
+#| code-fold: false
+reg_log <- wf_fit %>% extract_fit_engine()
+```
+
+## Revisión del modelo: coeficientes y performance
+
+Se visualiza el modelo ajustado con distintas alternativas. Notar el parametro **exponentiate**, que permite visualizar los coeficientes en términos del **log(OR)** o sobre el **OR**, siendo **OR: odd ratio**.
+
+<aside>
+
+Disgresión: función exponencial :
+
+```{r}
+#| label: exponential-function-plot
+ggplot() + geom_function(fun = exp, colour = "red") + xlim(c(-2, 2)) +
+  geom_vline(xintercept = 0) + labs(title = 'f(x) = exp(x)')
+```
+
+</aside>
+
+::: l-body
+::: panelset
+::: panel
+### {gtsummary} 📦 Log(OR) {.panel-name}
+
+```{r}
+#| label: univariate-log-odds-ratio-table
+reg_log %>% tbl_regression(intercept = TRUE, exponentiate = FALSE) %>% as_gt() %>%
+  tab_header(title = 'Regresión logística univariada')
+```
+:::
+
+::: panel
+### {gtsummary} 📦 OR {.panel-name}
+
+En términos exponenciales:
+
+-   OR\>1: dy/dx \> 0
+-   OR\<1: dy/dx \< 0
+
+```{r}
+#| label: univariate-odds-ratio-table
+reg_log %>% tbl_regression(intercept = TRUE, exponentiate = TRUE) %>% as_gt() %>%
+  tab_header(title = 'Regresión logística univariada')
+```
+:::
+
+::: panel
+### {modelsummary} 📦 {.panel-name}
+
+Para obtener las estadísticas de bondad de ajuste del modelo, una alternativa es utilizar {modelsummary}. Tal como se verá más adelante, esta alternativa permite visualizar una lista de modelos.
+
+```{r}
+#| label: univariate-modelsummary-fit
+modelsummary::modelsummary(list("Regresión logística univariada" = reg_log))
+```
+:::
+
+::: panel
+### {performance} 📦 {.panel-name}
+
+Se utiliza el paquete **{performance}** 📦 para evaluar el modelo calibrado. Este es uno de los paquetes contenidos en el ecosistema **{easystats}**[^5]**.**
+
+```{r}
+#| label: univariate-model-diagnostics
+#| code-fold: false
+#| column: page
+#| fig-width: 10
+performance::check_model(reg_log)
+```
+:::
+:::
+:::
+
+[^5]: @easystats
+
+## Ecuación
+
+El paquete **{equatiomatic}**[^6] 📦permite obtener la ecuación del modelo. En este caso, el modelo está definido por:
+
+[^6]: @equatiomatic
+
+```{r}
+#| label: univariate-logistic-equation
+reg_log %>% extract_eq(var_colors = c(fare = color_2),
+  greek_colors = c(color_1, color_2), subscript_colors = c(color_2))
+```
+
+Utilizando **use_coef=TRUE**, se visualiza la ecuación estimada (con los coeficientes obtenidos del modelo calibrado):
+
+```{r}
+#| label: univariate-estimated-equation
+reg_log %>% extract_eq(use_coef = TRUE, var_colors = c(fare = color_2))
+```
+
+## Inferencias
+
+Dado un modelo ajustado, se realizan inferencias:
+
+-   predicción de clase: 0=no sobrevivió, 1=sobrevivió
+
+-   predicción de probabilidad
+
+```{r}
+#| label: univariate-test-predictions
+inferencias <- wf_fit %>% augment(testing(splits)) %>%
+  select(survived, .pred_0, .pred_1, .pred_class, fare)
+inferencias %>% head(6) %>% gt() %>% fmt_number(where(is.numeric))
+```
+
+Mediante el coeficiente asociado a la variable fare y el intercepto de la regresión, es posible estimar manualmente la probabilidad de supervivencia. A partir de la ecuación del log(OR) se obtiene la ecuación de P en términos de X:
+
+$$
+\log[ \frac {P}{ 1 - P}] = \alpha + \beta_{1}(\operatorname{fare})
+$$
+$$
+\frac {P}{ 1 - P} = e^{\alpha + \beta_{1}(\operatorname{fare})}
+$$
+$$
+P = e^{\alpha + \beta_{1}(\operatorname{fare})}(1-P)
+$$
+$$
+P = e^{\alpha + \beta_{1}(\operatorname{fare})} - (e^{\alpha + \beta_{1}(\operatorname{fare})})P
+$$
+$$
+P + (e^{\alpha + \beta_{1}(\operatorname{fare})})P = e^{\alpha + \beta_{1}(\operatorname{fare})}
+$$
+$$
+P[1+(e^{\alpha + \beta_{1}(\operatorname{fare})})] = e^{\alpha + \beta_{1}(\operatorname{fare})}
+$$
+$$
+P = \frac{e^{\alpha + \beta_{1}(\operatorname{fare})}}{[1+(e^{\alpha + \beta_{1}(\operatorname{fare})})]}
+$$
+
+```{r}
+#| label: extract-univariate-coefficients
+intercepto <- reg_log$coefficients[['(Intercept)']]
+coeficiente <- reg_log$coefficients[['fare']]
+```
+
+Notar que en ambos casos se obtienen las mismas predicciones:
+
+```{r}
+#| label: compare-manual-and-model-predictions
+inferencias %>% mutate(.pred_1_manual = exp(fare * coeficiente + intercepto) /
+  (1 + exp(fare * coeficiente + intercepto))) %>% head(6) %>%
+  select(survived, .pred_1, .pred_1_manual, fare) %>% gt() %>%
+  fmt_number(where(is.numeric), decimals = 2)
+```
+
+## Visualización de la regresión logística
+
+Para entender el concepto de regresión logística, resulta intuitivo visualizarla gráficamente. En este caso, se presenta en el eje X la variable explicativa (fare) y en el eje Y la variable a predecir (survived). Se muestran 30 observaciones aleatorias con puntos negros. Además, se utiliza **stat_smooth()** de **{ggplot2}** 📦para estimar la curva del modelo de regresión logística. Notar que los valores predichos (puntos rojos) caen sobre la curva.
+
+```{r}
+#| label: plot-univariate-logistic-regression
+#| code-fold: true
+#| column: page
+#| fig-width: 10
+#| fig-height: 4
+set.seed(1234)
+inferencias %>% sample_n(10) %>% ggplot(aes(x = fare, y = as.numeric(survived) - 1)) +
+  geom_point(alpha = 0.4) +
+  stat_smooth(data = training(splits), method = "glm",
+    method.args = list(family = "binomial"), se = FALSE,
+    aes(color = 'modelo ggplot stat_smooth()')) +
+  geom_point(aes(y = .pred_1, color = 'modelo ajustado'), size = 2, alpha = 0.6) +
+  geom_segment(aes(xend = fare, yend = .pred_1), color = 'black', linetype = 'dashed') +
+  scale_color_manual(values = c('blue', 'red')) +
+  coord_cartesian(xlim = c(0, NA), clip = 'off') +
+  scale_x_continuous(limits = c(0, NA), expand = c(0, 0)) +
+  scale_y_continuous(limits = c(0, 1), expand = c(0, 0), oob = scales::squish) +
+  labs(y = 'survived', title = 'Probabilidad de supervivencia dada la tarifa', color = 'Modelo') +
+  theme(plot.margin = unit(c(1, 1, 1, 1), "lines"), legend.position = 'bottom')
+```
+
+## Efectos marginales
+
+Se busca estimar la derivada parcial de la probabilidad estimada ante una variación en X (fare):
+
+$$
+dy/dx =\frac{\beta e^{\alpha + \beta{X}}}{[1+e^{(\alpha + \beta{X}))}]^2}
+$$
+
+El paquete **{marginaleffects}** 📦 permite estimar este efecto a partir del modelo. Tal como se observó en el gráfico de la regresión logística, la pendiente no es constante a lo largo de la curva. Esto se ve representado en la derivada, que cambia ante distintos valores de X. Por esta razón, para el efecto marginal existen diversas alternativas:
+
+-   Evaluar el efecto marginal en un valor de X
+-   Evaluar el efecto marginal promedio
+
+### Efecto marginal dado un valor de X
+
+Se realiza el cálculo manual, asumiendo que la variable X (fare) toma un valor de \$200
+
+```{r}
+#| label: calculate-marginal-effect-function
+valor_x = 100
+efecto_marginal <- function(intercepto, coeficiente, valor_x) {
+  numerador <- coeficiente * exp(intercepto + coeficiente * valor_x)
+  denominador <- 1 + exp(intercepto + coeficiente * valor_x)
+  em <- numerador / (denominador * denominador)
+  return(em)
+}
+em_100 <- efecto_marginal(intercepto = intercepto, coeficiente = coeficiente, valor_x = valor_x)
+cat(paste0('Efecto marginal = ',round(em_100,4)))
+```
+
+Se verifica que el resultado obtenido con la función **slopes()** del paquete {marginaleffects} es equivalente a realizar el cálculo manual de la derivada:
+
+```{r}
+#| label: estimate-point-marginal-effect
+#| code-fold: false
+efectos_marginales <- reg_log %>% slopes(newdata = data.frame(fare = c(valor_x)),
+  conf_level = 0.95, slope = 'dydx')
+```
+
+```{r}
+#| label: display-point-marginal-effect
+#| code-fold: true
+efectos_marginales %>% gt() %>% tab_header(title='Efectos marginales') %>%
+  fmt_number(where(is.numeric), decimals=4)
+```
+
+Gráficamente, **el efecto marginal en un punto representa la pendiente de la recta tangente a la curva en ese punto**. A continuación se visualiza el efecto marginal para 2 valores de la variable fare (50 y 250).
+
+Notar que, si un individuo pagó 50, si hubiera incrementado un poco su pago la probabilidad de supervivencia hubiera aumentado más que si un individuo que pagó 250 hubiera incrementado su pago en la misma cantidad.
+
+```{r}
+#| label: plot-point-marginal-effects
+#| column: page
+#| fig-width: 10
+#| fig-height: 4
+valor_1 = 50
+valor_2 = 250
+valor_predicho_1 <- predict(reg_log, data.frame(fare = valor_1), type = 'response')
+em_1 <- efecto_marginal(intercepto, coeficiente, valor_1)
+valor_predicho_2 <- predict(reg_log, data.frame(fare = valor_2), type = 'response')
+em_2 <- efecto_marginal(intercepto, coeficiente, valor_2)
+inferencias %>% ggplot(aes(x = fare, y = as.numeric(survived) - 1)) + geom_point(alpha = 0.4) +
+  stat_smooth(data = preproc %>% prep() %>% juice(), method = "glm",
+    method.args = list(family = "binomial"), se = FALSE, show.legend = FALSE, color = 'red') +
+  geom_vline(xintercept = 0) +
+  geom_point(aes(x = valor_1, y = valor_predicho_1), color = color_1, size = 2, alpha = 0.5) +
+  annotate("segment", x = valor_1, y = 0, xend = valor_1, yend = valor_predicho_1,
+    color = color_1, linetype = 'dashed', size = 1) +
+  annotate("segment", x = 0, y = valor_predicho_1, xend = valor_1, yend = valor_predicho_1,
+    color = color_1, linetype = 'dashed', size = 1) +
+  geomtextpath::geom_textabline(label = paste0('dy/dx=', round(em_1, 4)), color = color_1,
+    size = 5, linewidth = 1, hjust = 0.4, vjust = -0.2,
+    intercept = valor_predicho_1 - em_1 * valor_1, slope = em_1) +
+  geom_text(x = valor_1, y = valor_predicho_1,
+    label = paste0('P(survived | x=', valor_1, ')=', round(valor_predicho_1, 2)),
+    color = color_1, hjust = -0.1, vjust = 1, size = 4) +
+  geom_point(aes(x = valor_2, y = valor_predicho_2), color = color_2, size = 2, alpha = 0.5) +
+  annotate("segment", x = valor_2, y = 0, xend = valor_2, yend = valor_predicho_2,
+    color = color_2, linetype = 'dashed', size = 1) +
+  annotate("segment", x = 0, y = valor_predicho_2, xend = valor_2, yend = valor_predicho_2,
+    color = color_2, linetype = 'dashed', size = 1) +
+  geomtextpath::geom_textabline(label = paste0('dy/dx=', round(em_2, 4)), color = color_2,
+    size = 5, linewidth = 1, hjust = 0.1, vjust = -0.2,
+    intercept = valor_predicho_2 - em_2 * valor_2, slope = em_2) +
+  geom_text(x = valor_2, y = valor_predicho_2,
+    label = paste0('P(survived | x=', valor_2, ')=', round(valor_predicho_2, 2)),
+    color = color_2, hjust = -0.1, vjust = 1, size = 4) +
+  labs(y = 'survived', title = 'P(survived)', color = 'Modelo') +
+  theme(plot.margin = unit(c(1, 1, 1, 1), "lines")) + coord_cartesian(clip = 'on') +
+  scale_x_continuous(limits = c(0, NA), expand = c(0, 0))
+```
+
+### Efecto marginal en la media
+
+Si se utiliza la función para calcular el efecto marginal promedio de la variable **fare** sobre la probabilidad:
+
+```{r}
+#| label: estimate-average-marginal-effect
+#| code-fold: false
+efectos_marginales <- reg_log %>% slopes(newdata = 'mean',
+  conf_level = 0.95, slope = 'dydx')
+```
+
+```{r}
+#| label: display-average-marginal-effect
+#| code-fold: true
+efectos_marginales %>%
+  gt() %>%
+  tab_header(title='Efectos marginales') %>%
+  fmt_number(where(is.numeric), decimals=4)
+```
+
+Notar que se está considerando el efecto marginal en términos de derivada parcial. Es posible utilizar la función para estimar el efecto marginal en términos de **elasticidades o semi-elasticidades (eyex, eydx, dyex)**.
+
+Existen otros paquetes para calcular efectos marginales, por ejemplo **{mfx}** 📦. Se observa que los resultados son equivalentes.
+
+```{r}
+#| label: compare-mfx-marginal-effects
+mfx::logitmfx('survived ~ fare', data=df, atmean = TRUE, robust = FALSE)
+```
+
+# 7.Regresión logística multivariada
+
+```{r}
+#| label: build-multivariate-workflow
+#| code-fold: false
+wf <- workflow() %>% add_recipe(preproc) %>% add_model(model)
+```
+
+Se ajusta el modelo a los datos de la partición de entrenamiento.
+
+```{r}
+#| label: fit-multivariate-workflow
+#| code-fold: false
+wf_fit <- wf %>% fit(training(splits))
+```
+
+Se extrae la regresión del pipeline:
+
+```{r}
+#| label: extract-multivariate-logistic-model
+#| code-fold: false
+reg_log_multivariada <- wf_fit %>% extract_fit_engine()
+```
+
+Se visualiza el modelo ajustado. Notar que, en las variables categóricas, una de las categorías es omitida y se estiman los coeficientes restantes.
+
+::: l-body
+::: panelset
+::: panel
+## {modelsummary} 📦 {.panel-name}
+
+```{r}
+#| label: compare-univariate-and-multivariate-models
+modelsummary(list("Regresión univariada"=reg_log,
+  'Regresión multivariada' = reg_log_multivariada),
+  estimate = "{estimate} ({std.error}){stars}", statistic = NULL)
+```
+
+Notar que en el caso multivariado la variable fare ya no es significativa, mientras que en el caso univariado sí lo era. Tal como se observó en la matriz de correlación al inicio, la correlación de la variable fare con la pclass era elevada.
+
+:::
+
+::: panel
+## {modelsummary}📦 modelplot {.panel-name}
+
+```{r}
+#| label: plot-multivariate-model-coefficients
+modelplot(reg_log_multivariada) +
+  aes(color = ifelse(p.value < 0.05, "significativas al 5%", "No significativas al 5%")) +
+  scale_color_manual(values = c(color_1, color_2)) + labs(color = '')
+```
+:::
+:::
+:::
+
+## Ecuación
+
+```{r}
+#| label: multivariate-logistic-equation
+reg_log_multivariada %>% extract_eq(use_coef=TRUE, wrap = TRUE, terms_per_line=1)
+```
+
+## Predicción en la media
+
+```{r}
+#| label: multivariate-prediction-at-means
+#| code-fold: false
+apm <- predictions(reg_log_multivariada, newdata = "mean")
+```
+
+```{r}
+#| label: display-multivariate-prediction-at-means
+#| code-fold: true
+#| column: page
+apm %>% gt() %>% tab_header(title='Predicción en la media') %>%
+  fmt_number(where(is.numeric), decimals=2)
+```
+
+## Efectos marginales
+
+Se busca estimar la derivada parcial de la variable a predecir en relación a cada una de las variables del modelo.
+
+::: l-body-outset
+::: panelset
+::: panel
+### Efecto marginal en la media {.panel-name}
+
+```{r}
+#| label: multivariate-marginal-effects-at-means
+#| code-fold: false
+efectos_marginales <- reg_log_multivariada %>% slopes(newdata = 'mean',
+  conf_level = 0.95, slope = 'dydx')
+```
+
+```{r}
+#| label: display-multivariate-marginal-effects-at-means
+#| column: page
+#| code-fold: true
+efectos_marginales %>% gt() %>% tab_header(title = 'Efectos marginales') %>%
+  fmt_number(where(is.numeric), decimals = 2)
+```
+
+Notar que, en este caso, se observan efectos marginales para variables numéricas y categóricas:
+
+-   El efecto marginal de las variables numéricas, en el caso multivariado, es equivalente al mencionado en el caso univariado.
+
+-   En las variables categóricas se analiza la *diferencia en probabilidad ante un cambio de categoría*.
+
+El efecto marginal en la media es equivalente a tomar la observación promedio (apm, calculada anteriormente) y verificar el efecto marginal en ese punto (efecto marginal en la media):
+
+```{r}
+#| label: calculate-multivariate-marginal-effects-at-mean-row
+df_mean <- apm %>% select(all_of(preproc %>% prep() %>% juice() %>%
+  select(-passenger_id, -survived) %>% names()))
+efectos_marginales <- reg_log_multivariada %>% slopes(newdata = df_mean,
+  conf_level = 0.95, slope = 'dydx')
+```
+:::
+
+::: panel
+### Efecto marginal promedio {.panel-name}
+
+El promedio del efecto marginal de cada variable para cada observación del df:
+
+```{r}
+#| label: calculate-average-multivariate-marginal-effects
+#| code-fold: false
+efectos_marginales <- reg_log_multivariada %>% slopes(newdata = training(splits),
+  conf_level = 0.95, slope = 'dydx')
+```
+
+```{r}
+#| label: display-average-multivariate-marginal-effects
+#| column: page
+#| code-fold: true
+efectos_marginales %>% gt() %>% tab_header(title = 'Efectos marginales') %>%
+  fmt_number(where(is.numeric), decimals = 2)
+```
+:::
+
+::: panel
+### Efecto marginal en un Punto {.panel-name}
+
+En este caso, se estiman los efectos marginales para una observación aleatoria.
+
+```{r}
+#| label: sample-observation-for-marginal-effects
+set.seed(42)
+sample_data = training(splits) %>% sample_n(1)
+sample_data %>% gt()
+```
+
+```{r}
+#| label: calculate-point-multivariate-marginal-effects
+#| code-fold: false
+efectos_marginales <- reg_log_multivariada %>% slopes(newdata = sample_data,
+  conf_level = 0.95, slope = 'dydx')
+```
+
+```{r}
+#| label: display-point-multivariate-marginal-effects
+#| code-fold: true
+#| column: page
+efectos_marginales %>% gt() %>% tab_header(title = 'Efectos marginales en un punto') %>%
+  fmt_number(where(is.numeric), decimals = 2)
+```
+
+Se busca estimar manualmente el efecto marginal de las variables categóricas. Para ello, se utiliza el modelo para estimar la probabilidad en 3 casos:
+
+-   Observación con valores originales
+
+-   Observación modificando la categoría sex por "female", manteniendo el resto de las variables constantes.
+
+-   Observación modificando la categoría embarked por "C", manteniendo el resto de las variables constantes.
+
+```{r}
+#| label: predict-probabilities-for-category-changes
+p_original <- predict(reg_log_multivariada, sample_data, type='response')
+p_sex <- predict(reg_log_multivariada, sample_data %>% mutate(sex='female'), type='response')
+p_embarked <- predict(reg_log_multivariada, sample_data %>% mutate(embarked='C'), type='response')
+cat('P(survived | sex=male & embarked=S)=', round(p_original,2),
+    '\nP(survived | sex=female)=', round(p_sex,2),
+    '\nP(survived | embarked=c)=', round(p_embarked,2))
+```
+
+Por diferencia, se obtienen los efectos marginales, equivalentes a los estimados con {marginaleffects}.
+
+```{r}
+#| label: calculate-category-probability-differences
+cat('P(survived | sex=male)-P(survived | sex=female)=', round(p_original-p_sex,2),
+    '\nP(survived | embarked=S)-P(survived | embarked=C)=', round(p_original-p_embarked,2))
+```
+:::
+:::
+:::
+
+## Predicciones condicionales ajustadas
+
+**{marginaleffects}** 📦 también incluye una función para visualizar las predicciones ajustadas en relación a uno o más predictores.
+
+::: l-body
+::: panelset
+::: panel
+### 1 variable {.panel-name}
+
+```{r}
+#| label: conditional-predictions-one-variable
+#| fig-height: 4
+#| fig-width: 10
+marginaleffects::plot_predictions(reg_log_multivariada, condition = "age", type='response', conf_level=0.95)+
+  labs(title='P(survived | age)', y='survived')
+```
+:::
+
+::: panel
+### 2 variables {.panel-name}
+
+```{r}
+#| label: conditional-predictions-two-variables
+#| fig-height: 4
+#| fig-width: 10
+marginaleffects::plot_predictions(reg_log_multivariada, condition = c("age", "sex"), type='response', conf_level=0.95)+
+    scale_color_manual(values=c(color_1, color_2))+
+    labs(title='P(survived | age, sex)',y='survived')
+```
+:::
+
+::: panel
+### 3 variables {.panel-name}
+
+```{r}
+#| label: conditional-predictions-three-variables
+#| fig-height: 4
+#| fig-width: 10
+marginaleffects::plot_predictions(reg_log_multivariada, condition = c("age", "sex", "pclass"),
+         type='response', conf_level=0.95)+
+      scale_color_manual(values=c(color_1, color_2))+
+    labs(title='P(survived | age, sex, pclass)',y='survived')
+```
+:::
+:::
+:::
+
+# 8. Estandarización de datos
+
+Si se busca entender cuáles son las variables que más impactan sobre la supervivencia, es necesario aplicar una estandarización de los datos.. Para realizar la estandarización, se utiliza la función **step_normalize()** de **{recipes}** que aplica la siguiente transformación sobre cada una de las variables explicativas:
+
+$$
+Z = \frac{X - \mu}{\sigma}
+$$
+
+Siendo μ = promedio, σ = desvío estándar.
+
+```{r}
+#| label: fit-standardized-multivariate-model
+#| code-fold: false
+reg_log_norm <- workflow() %>% add_recipe(preproc %>% step_normalize(all_numeric_predictors())) %>%
+  add_model(model) %>% fit(training(splits)) %>% extract_fit_engine()
+```
+
+```{r}
+#| label: compare-standardized-and-original-models
+modelsummary(list("Regresión univariada" = reg_log,
+  'Regresión multivariada' = reg_log_multivariada,
+  "Regresión multivariada con normalización" = reg_log_norm),
+  estimate = "{estimate} ({std.error}){stars}", statistic = NULL)
+```
+
+Notar que:
+
+-   Los coeficientes asociados a variables categóricas no cambiaron, dado que estas variables se mantienen en su formato original: entran al modelo como dummies (0,1).
+
+-   Los coeficientes de las variables numéricas tienen ciertos cambios en magnitud, ya que ahora representan la variación en log(OD) en relación al incremento en una únidad en la variable numérica normalizada.
+
+-   AIC, BIC, Log-likelihood, RMSE, se mantienen todos iguales.
+
+# Comentarios finales
+
+En este post mostraron algunas cuestiones vinculadas a regresiones logísticas en R. Cualquier comentario, duda o sugerencia es bienvenida!
+
+# Contacto ✉
+
+Karina Bartolome, [Linkedin](https://www.linkedin.com/in/karinabartolome/), [Twitter](https://twitter.com/karbartolome), [Github](https://github.com/karbartolome), [Blogpost](https://karbartolome-blog.netlify.app/)
+
+# SessionInfo()
+
+```{r}
+#| label: session-package-information
+sessioninfo::package_info() %>% filter(attached==TRUE) %>%
+  select(package, loadedversion, date, source) %>% gt() %>%
+  tab_header(title='Paquetes utilizados', subtitle='Versiones') %>%
+  opt_align_table_header('left')
+```
+
+## Árbol de decisión
+
+```{r}
+#| label: decision-tree-model-draft
+#| eval: false
+model <- parsnip::decision_tree() %>% set_mode('classification') %>%
+  set_engine('rpart', parms = list(split = "information"))
+wf <- workflow() %>% add_recipe(preproc) %>% add_model(model)
+wf_fit <- wf %>% fit(training(splits))
+# Model explanation -------------------------------------------------------
+wf_fit %>% extract_fit_engine() %>% rpart.plot(roundint = FALSE)
+# Model evaluation metrics ------------------------------------------------
+wf_fit %>% augment(testing(splits)) %>%
+  roc_auc(truth = survived, estimate = .pred_1, event_level='second')
+```
+
+## Random Forest
+
+## Optimización de hiperparámetros
+
+### Randomsearch
+
+```{r}
+#| label: random-forest-random-search-draft
+#| eval: false
+model <- parsnip::rand_forest(mtry=tune(), trees=tune(), min_n=tune()) %>% set_mode('classification')
+wf <- workflow() %>% add_recipe(preproc) %>% add_model(model)
+params <- wf %>% extract_parameter_set_dials() %>%
+  update(mtry=mtry(c(1, 13)), trees=trees(), min_n=min_n())
+set.seed(42)
+folds <- vfold_cv(data=training(splits), v=3)
+set.seed(42)
+gridsearch <- wf %>% tune_grid(folds,
+  grid = params %>% grid_random(size=20),
+  metrics = metric_set(roc_auc, pr_auc, accuracy))
+gridsearch %>% collect_metrics()
+gridsearch %>% autoplot()
+show_best(gridsearch)
+best_params <- gridsearch %>% select_best(metric = "pr_auc")
+best_params
+final_wf <- wf %>% finalize_workflow(best_params)
+final_wf
+test_fit <- final_wf %>% last_fit(splits)
+```
+
+# Interpretación de modelos
+
+## Shap values
+
+```{r}
+#| label: shap-values-model-interpretation-draft
+#| eval: false
+library(DALEXtra)
+SHAP_wf <- explain_tidymodels(
+  test_fit,
+  data = training(splits),
+  y = training(splits) %>% select(survived),
+  new_data = testing(splits)
+)
+```
+
+## Lime

@@ -1,0 +1,915 @@
+---
+title: Pipelines en Scikit-Learn
+description: |
+  Predicción de precios de propiedades mediante el uso de pipelines en Scikit-Learn.
+author:
+  - first_name: Karina
+    last_name: Bartolomé
+date: 2022-06-16
+image: preview.png
+twitter:
+  site: '@karbartolome'
+  creator: Karina Bartolomé
+format:
+  html:
+    toc: true
+    toc-depth: 5
+    code-fold: true
+    code-summary: "Mostrar código"
+bibliography: bib.bib
+draft: false
+categories:
+  - Python
+  - Scikit-Learn
+  - Machine Learning
+jupyter: 
+  kernelspec:
+    name: "ds_model_1_0"
+    language: "python"
+    display_name: "Python (ds_model_1_0)"
+execute:
+  echo: false
+  warning: false
+  code-fold: false
+  layout-align: center
+---
+
+# Introducción
+
+**scikit-learn**[^1] 📦 es uno de los paquetes más utilizados para ajustar modelos de aprendizaje automático (machine learning). En este post, se presentan algunas alternativas de modelado mediante el uso de pipelines. El objetivo del posteo es introducir diversas técnicas implementadas en sklearn. No se busca mejorar la performance de un modelo, solo ilustrar posibles alternativas.
+
+[^1]: @scikit-learn
+
+> EN PROCESO
+
+# Entorno de trabajo 🐍
+
+El documento se ejecuta con el kernel Jupyter **Python (ds_model_1_0)**, disponible en este entorno. No es necesario crear otro environment ni instalar paquetes para renderizarlo.
+
+Los paquetes principales utilizados y sus versiones instaladas en el kernel son:
+
+```{python}
+#| label: report-package-versions
+from importlib.metadata import PackageNotFoundError, version
+import platform
+from IPython.display import Markdown, display
+
+packages = {
+    "numpy": "numpy",
+    "pandas": "pandas",
+    "scipy": "scipy",
+    "matplotlib": "matplotlib",
+    "seaborn": "seaborn",
+    "scikit-learn": "scikit-learn",
+    "catboost": "catboost",
+    "scikit-optimize": "scikit-optimize",
+    "Jinja2": "Jinja2",
+    "IPython": "ipython",
+}
+
+package_versions = [("Python", platform.python_version())]
+for name, distribution in packages.items():
+    try:
+      package_versions.append((name, version(distribution)))
+    except PackageNotFoundError:
+      package_versions.append((name, "No instalado"))
+
+version_table = "| Paquete | Versión |\n|:--|:--|\n"
+version_table += "\n".join(
+    f"| {name} | {package_version} |" for name, package_version in package_versions
+)
+display(Markdown(version_table))
+```
+
+# Librerías 📚
+
+Para realizar los gráficos, tablas y pipelines de modelado se utilizará Python. A continuación se cargan las librerías a utilizar:
+
+```{python}
+#| label: load-python-libraries
+import pandas as pd
+import numpy as np
+import matplotlib.pyplot as plt
+import seaborn as sns
+from scipy.stats import randint as sp_randInt
+import scipy.stats as st
+from IPython.display import display
+
+# Viz
+cm = sns.color_palette("ch:start=.2,rot=-.3", as_cmap=True)
+colores = ['blue', 'red']
+sns.set_theme(style="whitegrid")
+
+# Partición en train y test
+from sklearn.model_selection import train_test_split
+
+# Pipelines
+from sklearn.pipeline import Pipeline, FeatureUnion
+from sklearn.compose import ColumnTransformer, make_column_selector
+from sklearn.compose import TransformedTargetRegressor
+from sklearn.base import BaseEstimator, TransformerMixin
+
+# Preprocesamiento
+from sklearn.impute import SimpleImputer
+from sklearn.preprocessing import OneHotEncoder
+from sklearn.preprocessing import StandardScaler
+from sklearn.preprocessing import RobustScaler
+from sklearn.decomposition import PCA
+
+# Selección de variables
+from sklearn.feature_selection import (
+  SelectKBest,
+  VarianceThreshold,
+  r_regression,
+  f_regression,
+  mutual_info_regression)
+
+# Modelos
+from sklearn.linear_model import LinearRegression
+from sklearn.ensemble import RandomForestRegressor
+from catboost import CatBoostRegressor
+from sklearn.model_selection import cross_validate
+
+# Métricas
+from sklearn import metrics
+
+# Optimización
+from sklearn.model_selection import RandomizedSearchCV, GridSearchCV
+from skopt import BayesSearchCV
+from skopt.space import Real, Categorical, Integer
+from skopt.plots import plot_objective, plot_histogram
+```
+
+```{python}
+#| label: configure-python
+pd.set_option('display.max_columns', 20)
+pd.options.display.float_format = "{:,.2f}".format
+import warnings
+warnings.filterwarnings(action='ignore', category=UserWarning, module='sklearn')
+
+ITERS = 50
+CV_FOLDS = 5
+METRICA = 'neg_root_mean_squared_error'
+```
+
+# 1. Datos 📊
+
+Se utilizan datos de Kaggle, con el objetivo de aplicar modelos de regresión para estimar precios de propiedades a partir de un conjunto de variables provisto.
+
+> kaggle competitions download -c house-prices-advanced-regression-techniques
+
+```{python}
+#| label: read-housing-data
+df_train = pd.read_csv('data/train.csv')
+df_test = pd.read_csv('data/test.csv')
+
+print('En total hay',df_train.shape[0],'observaciones')
+```
+
+```{python}
+#| label: summarize-housing-data
+#| column: page
+(df_train.describe().T
+  .style
+  .background_gradient(
+    subset=['min', '25%', '50%', '75%', 'max'], 
+    axis=1, 
+    cmap=cm)
+  .format(precision=3)
+)
+```
+
+Se eliminan las variables con demasiados valores faltantes:
+
+```{python}
+#| label: remove-sparse-features
+cols_to_drop = df_train.columns[df_train.isna().mean() >= 0.5]
+vars = [x for x in df_train.columns if x not in cols_to_drop]
+
+df_train = df_train[vars]
+```
+
+Se visualiza la distribución de la variable a predecir:
+
+```{python}
+#| label: plot-sale-price-distribution
+fig, ax = plt.subplots()
+sns.histplot(df_train, x="SalePrice", color=colores[0], edgecolor="white", alpha=0.5, ax=ax)
+ax.xaxis.set_major_formatter(plt.FuncFormatter(lambda value, _: f"{value / 1000:,.0f}K"))
+ax.set(xlabel="SalePrice", ylabel="Frecuencia", title="Distribución de la variable a predecir")
+plt.show()
+```
+
+En escala Log:
+
+```{python}
+#| label: plot-log-sale-price-distribution
+fig, ax = plt.subplots()
+sns.histplot(df_train, x="SalePrice", color=colores[0], edgecolor="white", alpha=0.5, ax=ax)
+ax.set_xscale("log")
+ax.xaxis.set_major_formatter(plt.FuncFormatter(lambda value, _: f"{value / 1000:,.0f}K"))
+ax.set(xlabel="Log(SalePrice)", ylabel="Frecuencia", title="Distribución de la variable a predecir")
+plt.show()
+```
+
+# 2. Partición en train y test ✂️
+
+```{python}
+#| label: split-training-test-data
+y = np.array(df_train['SalePrice'])
+X = df_train.drop(['Id','SalePrice'], axis=1)
+
+X_train, X_test, y_train, y_test = train_test_split(
+    X, y,
+    test_size    = 0.25, 
+    random_state = 42, 
+)
+
+print('Cantidad de observaciones en train:', X_train.shape[0])
+print('Cantidad de observaciones en test:', X_test.shape[0])
+
+
+print('En train el precio promedio es $', round(y_train.mean(),2))
+print('En test el precio promedio es $', round(y_test.mean(),2))
+```
+
+# 3. Pipeline de preprocesamiento ⚙️
+
+```{python}
+#| label: identify-feature-types
+vars_categoricas = list(X.select_dtypes(include=['object']).columns)
+vars_numericas   = list(X.select_dtypes(exclude=['object']).columns)
+```
+
+```{python}
+#| label: define-preprocessing-pipeline
+preprocess_modeimpute = SimpleImputer(
+  missing_values=np.nan, strategy='most_frequent')
+preprocess_meanimpute = SimpleImputer(
+  missing_values=np.nan, strategy="median")
+preprocess_onehot = OneHotEncoder(
+  handle_unknown="infrequent_if_exist", 
+  min_frequency = 0.1, drop='if_binary')
+preprocess_scaler = StandardScaler()
+preprocess_nzv = VarianceThreshold(
+  threshold=0.05)
+
+
+# Preprocesador para variables categóricas
+categorical_preprocessor = Pipeline([
+  ('mode_impute', preprocess_modeimpute),
+  ('one-hot-encoding', preprocess_onehot),
+])
+
+# Preprocesador para variables numéricas
+numerical_preprocessor = Pipeline([
+  ('nzv', preprocess_nzv),
+  ("imputation_mean", preprocess_meanimpute),
+  ('scaler', preprocess_scaler),
+])
+
+
+# Preprocesador completo
+preprocessor = Pipeline([
+        ('Preprocesamiento inicial', ColumnTransformer([
+          ('numericas', numerical_preprocessor, vars_numericas),
+          ('categoricas', categorical_preprocessor, vars_categoricas),
+          ], remainder='drop')
+        ),
+])
+```
+
+Se ajusta el pipeline para preprocesamiento:
+
+```{python}
+#| label: fit-preprocessing-pipeline
+preprocessor.fit(X_train)
+```
+
+Se transforma el dataframe original con el pipeline generado:
+
+```{python}
+#| label: transform-training-features
+X_processed = pd.DataFrame(
+  preprocessor.transform(X_train), 
+  columns = preprocessor.get_feature_names_out()
+)
+```
+
+Notar que al visualizar las primeras dos observaciones luego del pipeline de preprocesamiento anterior se cuenta con una gran cantidad de variables:
+
+```{python}
+#| label: display-preprocessed-features
+display(X_processed.head(2).style.format("{:.2f}").set_caption(
+    "Datos post preprocesamiento: variables para modelado"
+))
+```
+
+```{python}
+#| label: add-pca-preprocessing
+# Preprocesador completo
+preprocessor = Pipeline([
+        ('Preprocesamiento inicial', ColumnTransformer([
+          ('numericas', numerical_preprocessor, vars_numericas),
+          ('categoricas', categorical_preprocessor, vars_categoricas),
+          ], remainder='drop')
+        ),
+        ("Dimensionalidad", Pipeline([
+          ('pca', PCA(n_components=60, random_state=42))
+          ])
+        )
+])
+
+preprocessor.fit(X_train)
+```
+
+```{python}
+#| label: transform-pca-features
+X_processed = pd.DataFrame(
+  preprocessor.transform(X_train), 
+  columns = preprocessor.get_feature_names_out()
+)
+```
+
+Notar que, en este caso, luego de aplicar PCA las variables obtenidas corresponden al número de componentes seleccionado:
+
+```{python}
+#| label: display-pca-features
+display(X_processed.head(2).style.format("{:.2f}").set_caption(
+    "Datos post preprocesamiento: variables para modelado"
+))
+```
+
+# 4. Modelado simple 📓
+
+Primero se define un **modelo simple con sklearn**. En este caso, una regresión lineal:
+
+```{python}
+#| label: fit-linear-regression
+modelo = LinearRegression()
+modelo.fit(X_processed, y_train)
+```
+
+Este modelo puede utilizarse para realizar una predicción, por ejemplo:
+
+```{python}
+#| label: predict-example-observation
+modelo.predict(X_processed.head(1))
+```
+
+Dentro de un pipeline:
+
+```{python}
+#| label: wrap-model-in-pipeline
+modelo = Pipeline([
+  ('modelo', LinearRegression())
+])
+
+modelo.fit(X_processed, y_train)
+```
+
+Notar que el valor predicho es equivalente al caso anterior:
+
+```{python}
+#| label: predict-from-model-pipeline
+modelo.predict(X_processed.head(1))
+```
+
+Se define una función para evaluar **métricas** de regresión a partir de inferencias y valores observados:
+
+```{python}
+#| label: define-regression-metrics
+def regression_results(y_true, y_pred):
+  
+    print("R^2 :", round(metrics.r2_score(y_test, y_pred),2))
+    print("MAE :", round(metrics.mean_absolute_error(y_test,y_pred),2))
+    print("RMSE:", round(np.sqrt(metrics.mean_squared_error(y_test, y_pred)),2))
+```
+
+```{python}
+#| label: evaluate-simple-model
+y_pred = modelo.predict(preprocessor.transform(X_test))
+regression_results(y_test, y_pred)
+```
+
+# 5. Pipeline de preprocesamiento + modelado 💡
+
+Habiendo entendido cómo definir un modelo, se incorpora en el pipeline los pasos de **preprocesamiento junto con los de modelado:**
+
+```{python}
+#| label: build-preprocessing-model-pipeline
+modelo = LinearRegression()
+
+modelo_lr = TransformedTargetRegressor(
+  regressor=modelo, 
+  func=np.log, 
+  inverse_func=np.exp
+)
+  
+seleccion_vars = SelectKBest(
+  k=30, 
+  score_func=r_regression
+)
+
+preprocessor = Pipeline([
+  ('Preprocesamiento inicial', ColumnTransformer([
+    ('numericas', numerical_preprocessor, vars_numericas),
+    ('categoricas', categorical_preprocessor, vars_categoricas),
+  ], remainder='drop')
+  )
+])
+
+pipe = Pipeline([
+    ('preprocesamiento', preprocessor), 
+    ('seleccion_vars', seleccion_vars),
+    ('modelo', modelo_lr)
+])
+```
+
+Se ajusta el pipeline con validación cruzada para obtener una métrica
+
+```{python}
+#| label: cross-validate-regression-pipeline
+scoring = ['neg_root_mean_squared_error']
+scores = cross_validate(pipe, X_train, y_train, cv=CV_FOLDS, scoring=scoring)
+rmse = -scores.get('test_neg_root_mean_squared_error')
+rmse
+```
+
+Notar que en uno de los folds el error es muy grande. Esto puede visualizarse rápidamente en el desvío estándar de los errores de validación cruzada:
+
+```{python}
+#| label: summarize-cross-validation
+print('RMSE promedio en validación cruzada:',round(rmse.mean(),2))
+print('Desvío del RMSE en validación cruzada:',round(rmse.std(),2))
+```
+
+De todas formas, se utiliza el modelo para predecir en test. Sin embargo, es necesario destacar que un modelo que performe mejor en cross-validation es un modelo que no se ve tan afectado por la presencia de outliers.
+
+```{python}
+#| label: evaluate-regression-pipeline
+pipe.fit(X_train, y_train)
+y_pred = pipe.predict(X_test)
+regression_results(y_test, y_pred)
+```
+
+Se define una función para graficar los valores observados contra los valores predichos:
+
+```{python}
+#| label: define-prediction-plot
+def plot_ytrue_ypred(y_true, y_pred):
+    fig, ax = plt.subplots()
+    ax.scatter(y_true, y_pred, alpha=0.5, color=colores[0], label="Valores predichos")
+    limits = [min(np.min(y_true), np.min(y_pred)), max(np.max(y_true), np.max(y_pred))]
+    ax.plot(limits, limits, color=colores[1], label="Y pred = Y true")
+    ax.set_aspect("equal", adjustable="box")
+    ax.xaxis.set_major_formatter(plt.FuncFormatter(lambda value, _: f"{value / 1000:,.0f}K"))
+    ax.yaxis.set_major_formatter(plt.FuncFormatter(lambda value, _: f"{value / 1000:,.0f}K"))
+    ax.set(xlabel="Valor observado", ylabel="Valor predicho",
+           title="Inferencias vs valores observados",
+           xlim=limits, ylim=limits)
+    ax.legend(loc="upper center")
+    return ax
+```
+
+```{python}
+#| label: plot-observed-predicted-values
+plot_ytrue_ypred(y_test, y_pred)
+plt.show()
+```
+
+# 6. Ajuste de hiperparámetros en pipelines 📈
+
+![](https://i.pinimg.com/736x/02/ae/1d/02ae1d6f8582bbfd16377dede950dbfe.jpg){width="50%"}
+
+En esta sección se utilizarán **3 técnicas de ajuste de hiperparámetros:**
+
+-   Grid search
+
+-   Random search
+
+-   Bayesian search
+
+Se define un preprocesador inicial:
+
+```{python}
+#| label: define-search-preprocessor
+preprocessor = Pipeline([
+  ('Preprocesamiento inicial', ColumnTransformer([
+    ('numericas', numerical_preprocessor, vars_numericas),
+    ('categoricas', categorical_preprocessor, vars_categoricas),
+  ], remainder='drop')
+  )
+])
+```
+
+En este caso, se ajustarán hiperparámetros de 2 modelos:
+
+-   CatBoost
+-   Random Forest
+
+Se definen ambos modelos:
+
+```{python}
+#| label: define-regression-models
+modelo_catboost = TransformedTargetRegressor(
+  regressor= CatBoostRegressor(random_seed=42, verbose=0, allow_writing_files=False),
+  func=np.log, 
+  inverse_func=np.exp
+)
+
+modelo_rf = TransformedTargetRegressor(
+  regressor= RandomForestRegressor(random_state=42),
+  func=np.log, 
+  inverse_func=np.exp
+)
+```
+
+Se genera un pipeline que incluye un estimador "dummy". Este estimador no será ajustado, se modificará por cada uno de los modelos.
+
+```{python}
+#| label: define-dummy-estimator
+class DummyEstimator(BaseEstimator):
+    def fit(self): pass
+    def score(self): pass
+
+pipe = Pipeline([
+    ('preprocesamiento', preprocessor), 
+    ('seleccion_vars',    seleccion_vars),
+    ('modelo',           DummyEstimator())
+])
+```
+
+Los parámetros se configuran como una lista de diccionarios. Dentro del primero componente de la lista de **params** se incluye la configuración del primer modelo. En este caso, este es un modelo del tipo **Random Forest**. El segundo diccionario corresponde al segundo modelo, en este caso, **CatBoost**.
+
+```{python}
+#| label: define-search-spaces
+p_seleccion_vars = [15,100]
+p_max_depth = [4,20]
+p_n_estimators = [50,500]
+p_min_samples_split = [20,100]
+p_depth = [4,10]
+p_iterations = [50,500]
+p_learning_rate = [0.0001,0.1]
+
+params_grid = [
+    {
+        'seleccion_vars__k':                     p_seleccion_vars,
+        'modelo':                                [modelo_lr],  
+    },
+    {
+        'seleccion_vars__k':                     p_seleccion_vars,
+        'modelo':                                [modelo_rf],  
+        'modelo__regressor__min_samples_split' : p_min_samples_split,
+        'modelo__regressor__max_depth':          p_max_depth,
+        'modelo__regressor__n_estimators' :      p_n_estimators,
+    },
+    {
+        'seleccion_vars__k':                     p_seleccion_vars,
+        'modelo':                                [modelo_catboost],
+        'modelo__regressor__depth' :             p_depth,
+        'modelo__regressor__learning_rate':      p_learning_rate,
+        'modelo__regressor__iterations' :        p_iterations
+    },
+]
+
+
+params_random = [
+  {
+    'seleccion_vars__k':                         p_seleccion_vars,
+    'modelo':                                    [modelo_lr],  
+  },  
+  {
+        'seleccion_vars__k' :                    sp_randInt(p_seleccion_vars[0],p_seleccion_vars[1]),
+        'modelo':                                [modelo_rf], 
+        'modelo__regressor__max_depth':          sp_randInt(p_max_depth[0],p_max_depth[1]),
+        'modelo__regressor__n_estimators':       sp_randInt(p_n_estimators[0],p_n_estimators[1]),
+        'modelo__regressor__min_samples_split':  sp_randInt(p_min_samples_split[0],p_min_samples_split[1]),
+    },
+    {
+        'seleccion_vars__k':                     sp_randInt(p_seleccion_vars[0],p_seleccion_vars[1]),
+        'modelo':                                [modelo_catboost],
+        'modelo__regressor__depth':              sp_randInt(p_depth[0],p_depth[1] + 1),
+        'modelo__regressor__learning_rate':      st.uniform(p_learning_rate[0],p_learning_rate[1]),
+        'modelo__regressor__iterations':         sp_randInt(p_iterations[0],p_iterations[1]),
+}]
+
+
+
+
+params_bayes = [
+    {
+        'seleccion_vars__k':                     p_seleccion_vars,
+        'modelo':                                [modelo_lr],  
+    },
+    {
+        'seleccion_vars__k':                     Integer(p_seleccion_vars[0],p_seleccion_vars[1]),
+        'modelo':                                [modelo_rf],  
+        'modelo__regressor__min_samples_split' : Integer(p_min_samples_split[0],p_min_samples_split[1]),
+        'modelo__regressor__max_depth':          Integer(p_max_depth[0],p_max_depth[1]),
+        'modelo__regressor__n_estimators' :      Integer(p_n_estimators[0],p_n_estimators[1]),
+    },
+    {
+        'seleccion_vars__k' :                    Integer(p_seleccion_vars[0],p_seleccion_vars[1]),
+        'modelo':                                [modelo_catboost],
+        'modelo__regressor__depth':              Integer(p_depth[0],p_depth[1]),
+        'modelo__regressor__learning_rate':      Real(p_learning_rate[0],p_learning_rate[1]),
+        'modelo__regressor__iterations' :        Integer(p_iterations[0],p_iterations[1]),
+    },
+]
+```
+
+## a. Grid search
+
+Dados los parámetros definidos anteriormente, se ajustan N modelos para cubrir todas las combinaciones posibles de parámetros. Esta ténica se denomina grid search.
+
+::: {.panel-tabset}
+### Pipeline
+
+Se utiliza la técnica de cross-validation, para obtener métricas promedio en cada partición. Notar que en el objeto Pipeline aparece el DummyEstimator().
+
+```{python}
+#| label: run-grid-search
+#| output: false
+grid_search = GridSearchCV(pipe, 
+    params_grid, 
+    n_jobs=1, 
+    cv=CV_FOLDS, 
+    verbose=0, 
+    scoring={"RMSE": "neg_root_mean_squared_error", 
+             "MAE" : "neg_mean_absolute_error", 
+              "R2": 'r2'},
+    refit = "RMSE"
+)
+
+grid_search.fit(X_train, y_train)
+```
+
+### Mejor modelo
+
+Al seleccionar el mejor modelo en base a la métrica seleccionada, se observa el Pipeline final, en donde quedan definidos los parámetros que maximizan la métrica.
+
+```{python}
+#| label: select-grid-search-model
+pipe.set_params(**grid_search.best_params_)
+```
+
+:::
+
+Se define una función para obtener las métricas de evaluación de cada uno de los modelos ajustados:
+
+```{python}
+#| label: define-search-evaluation
+def eval_metrics(eval_cv):
+    eval = (pd.DataFrame(eval_cv.cv_results_)
+        .sort_values('mean_test_RMSE', ascending=False)
+        .head(20)
+        .assign(params = lambda x: x['params'].astype(str))
+    )
+    return eval
+```
+
+```{python}
+#| label: collect-grid-search-results
+eval_df = eval_metrics(eval_cv=grid_search)
+```
+
+```{python}
+#| label: display-grid-search-metrics
+def eval_metrics_table(eval_df, metric_columns):
+  table = eval_df.copy()
+  table["params"] = table["params"].str.extract(r"regressor=(.*?)\(", expand=False)
+  parameter_columns = [column for column in table if column.startswith("param_modelo__")]
+  columns = ["params", *metric_columns, *parameter_columns]
+  return table.loc[:, [column for column in columns if column in table.columns]]
+
+display(eval_metrics_table(
+  eval_df,
+  ["mean_test_RMSE", "std_test_RMSE", "mean_test_MAE", "std_test_MAE", "mean_test_R2", "std_test_R2"]
+).style.format(precision=2).set_caption("Modelos según performance"))
+```
+
+Finalmente, se ajusta el modelo con todos los datos de entrenamiento obteniendo una métrica en la partición de evaluación:
+
+```{python}
+#| label: evaluate-grid-search-model
+pipe.fit(X_train, y_train)
+y_pred = pipe.predict(X_test)
+regression_results(y_test, y_pred)
+```
+
+A partir del pipeline, es posible obtener la **importancia de las variables:**
+
+```{python}
+#| label: calculate-feature-importance
+feature_imp = pd.DataFrame({
+    'variable': pipe[:-1].get_feature_names_out(),
+    'feature_imp': pipe['modelo'].regressor_.feature_importances_}
+    ).sort_values('feature_imp', ascending=False).head(5)
+```
+
+```{python}
+#| label: display-feature-importance
+display(feature_imp.style.format({"feature_imp": "{:.3f}"}).set_caption(
+    "Importancia de variables (principales 5)"
+))
+```
+
+## b. Random search
+
+Esta técnica permite explorar un conjunto aleatorio de parámetros. Se definen distribuciones para cada uno de los parámetros de cada modelo. El proceso continúa hasta cubrir las N iteraciones aleatorias.
+
+::: {.panel-tabset}
+### Pipeline
+
+```{python}
+#| label: run-random-search
+#| output: false
+random_search = RandomizedSearchCV(pipe, 
+    params_random, 
+    n_iter=ITERS, 
+    n_jobs=1, 
+    cv=CV_FOLDS, 
+    verbose=1, 
+    scoring={"RMSE": "neg_root_mean_squared_error", 
+             "MAE" : "neg_mean_absolute_error", 
+              "R2": 'r2'},
+    refit = "RMSE"
+)
+
+random_search.fit(X_train, y_train)
+```
+
+### Mejor modelo
+
+```{python}
+#| label: select-random-search-model
+pipe.set_params(**random_search.best_params_)
+```
+
+:::
+
+```{python}
+#| label: collect-random-search-results
+eval_df = eval_metrics(eval_cv=random_search)
+```
+
+```{python}
+#| label: display-random-search-metrics
+display(eval_metrics_table(
+  eval_df,
+  ["mean_test_RMSE", "std_test_RMSE", "mean_test_MAE", "std_test_MAE", "mean_test_R2", "std_test_R2"]
+).style.format(precision=2).set_caption("Modelos según performance"))
+```
+
+Se obtienen las métricas en la partición de evaluación:
+
+```{python}
+#| label: evaluate-random-search-model
+pipe.fit(X_train, y_train)
+y_pred = pipe.predict(X_test)
+regression_results(y_test, y_pred)
+```
+
+## c. Bayesian search
+
+La última técnica a analizar permite, tal como el caso anterior, ajustar N modelos dadas las distribuciones de los parámetros. Sin embargo, en este caso las métricas de modelos anteriores son relevantes para la selección de parámetros en iteraciones siguientes. De esta forma, es una técnica que puede explorar parámetros cercanos a los que maximizan la métrica.
+
+::: {.panel-tabset}
+### Pipeline
+
+```{python}
+#| label: run-bayesian-search
+#| output: false
+bayes_search = BayesSearchCV(
+    pipe,
+    search_spaces = params_bayes,
+    n_iter=ITERS, 
+    cv = CV_FOLDS, 
+    n_jobs=1, 
+    random_state=42,
+    scoring=METRICA
+)
+
+bayes_search.fit(X_train, y_train)
+```
+
+### Mejor modelo
+
+```{python}
+#| label: select-bayesian-search-model
+pipe.set_params(**bayes_search.best_params_)
+```
+
+:::
+
+### Métricas en el ajuste de hiperparámetros
+
+Mediante la función plot_objective(), se visualizan los gráficos de dependencia parcial para la función objetivo. Recordar que, en este caso, la métrica a optimizar es el RMSE: 
+
+
+
+::: {.panel-tabset}
+#### CatBoost
+
+```{python}
+#| label: plot-catboost-search-objective
+p = plot_objective(
+  bayes_search.optimizer_results_[2],
+  size=3,
+)
+
+plt.show();
+```
+
+#### Random Forest
+
+```{python}
+#| label: plot-random-forest-search-objective
+p = plot_objective(
+  bayes_search.optimizer_results_[1],
+  size=3,
+)
+
+plt.show();
+```
+
+#### Regresión lineal
+
+```{python}
+#| label: plot-linear-regression-search-objective
+plot_objective(
+  bayes_search.optimizer_results_[0], 
+  size=8,
+)
+plt.show();
+```
+
+:::
+Se observan las métricas de validación cruzada:
+
+```{python}
+#| label: collect-bayesian-search-metrics
+eval_df = (pd.DataFrame(bayes_search.cv_results_)
+    .sort_values('mean_test_score', ascending=False)
+    .assign(params = lambda x: x['param_modelo'].astype(str))
+)
+```
+
+```{python}
+#| label: display-bayesian-search-metrics
+bayesian_metrics = eval_df.head(10).copy()
+bayesian_metrics["params"] = bayesian_metrics["params"].str.extract(
+  r"regressor=(.*?)\(", expand=False
+)
+parameter_columns = [column for column in bayesian_metrics if column.startswith("param_modelo__")]
+display(bayesian_metrics[[
+  "params", "mean_test_score", "std_test_score", *parameter_columns
+]].style.format(precision=2).set_caption("Bayes search: Modelos según performance"))
+```
+
+```{python}
+#| label: prepare-bayesian-search-plot-data
+metricas = (pd.DataFrame(bayes_search.cv_results_)
+  .reset_index().rename({'index':'iteracion'},axis=1)
+  .assign(param_modelo = lambda x: x['param_modelo'].astype(str))
+)
+```
+
+Visualmente: se observa que en el caso de regresión lineal el desvío es muy grande:
+
+```{python}
+#| label: plot-bayesian-search-progress
+#| column: page
+metricas["params"] = metricas["param_modelo"].str.extract(
+  r"regressor=(.*?)\(", expand=False
+)
+fig, ax = plt.subplots(figsize=(12, 6))
+for model_name, model_data in metricas.groupby("params", dropna=False):
+  ax.errorbar(
+    model_data["iteracion"], model_data["mean_test_score"],
+    yerr=model_data["std_test_score"], marker="o", linestyle="-", label=model_name
+  )
+ax.set(xlabel="Iteración", ylabel="Error promedio (CV)")
+ax.legend(title="", loc="upper center", bbox_to_anchor=(0.5, -0.15), ncol=3)
+fig.tight_layout()
+plt.show()
+```
+
+Se obtienen las métricas en la partición de evaluación:
+
+```{python}
+#| label: evaluate-bayesian-search-model
+pipe.fit(X_train, y_train)
+y_pred = pipe.predict(X_test)
+regression_results(y_test, y_pred)
+```
+
+# Comentarios finales
+
+En este post se hizo uso de diversas técnicas de optimización de hiperparámetros mediante la implementación de pipelines de sklearn. No se buscaba mejorar la métrica, solo ilustrar las posibilidades de uso. Cualquier comentario es bienvenido!
+
+## Contacto ✉
+
+Karina Bartolome, [Linkedin](https://www.linkedin.com/in/karinabartolome/), [Twitter](https://twitter.com/karbartolome), [Github](https://github.com/karbartolome), [Blogpost](https://karbartolome-blog.netlify.app/)
+
