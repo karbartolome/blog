@@ -23,7 +23,7 @@ a Quarto, con correcciones y sin depender de `distill`.
 | 2022-01-15 | Uso del subte en la Ciudad Autónoma de Buenos Aires | `tablas-subte` | [`table_subway`](posts/table_subway/) | ✅ |
 | 2021-07-28 | Análisis multivariado de características de las viviendas, educación y empleo en Argentina | `metodos-multivariados` | [`multivariate_poverty`](posts/multivariate_poverty/) | ✅ |
 | 2021-07-09 | El efecto de cada capa en gráficos ggplot | `codehover-viz` | | ❌ |
-| 2021-06-13 | Tidypandas | `tidypandas` | | ❌ |
+| 2021-06-13 | Tidypandas | `tidypandas` | [`tidypandas`](posts/tidypandas/) | ✅ |
 | 2021-04-25 | Workflowsets in Time Series | `workflowsets-timeseries` | | ❌ |
 | 2021-03-25 | Automagic Tabs in Distill/Rmarkdown files and time series analysis | `AutomagicTabs` | | ❌ |
 | 2021-03-17 | Múltiples modelos sobre múltiples series de tiempo: Un enfoque Tidy | `seriestemporales` | | ❌ |

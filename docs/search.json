@@ -126,6 +126,202 @@
     "text": "Notas\n\n\ntradestatistic package on CRAN↩︎"
   },
   {
+    "objectID": "posts/markov_wages/markov_wages.html",
+    "href": "posts/markov_wages/markov_wages.html",
+    "title": "Transiciones en salarios de egresados universitarios",
+    "section": "",
+    "text": "El objetivo de este post es mostrar algunas posibles aplicaciones de cadenas de Markov para el análisis de datos. Para ello, se utilizan datos de salarios de egresados universitarios en Argentina."
+  },
+  {
+    "objectID": "posts/markov_wages/markov_wages.html#ejemplo-simple",
+    "href": "posts/markov_wages/markov_wages.html#ejemplo-simple",
+    "title": "Transiciones en salarios de egresados universitarios",
+    "section": "6.1. Ejemplo simple",
+    "text": "6.1. Ejemplo simple\nSupongamos que se cuenta con datos para 3 individuos, que entre 2019 y 2021 transicionan entre los segmentos A, B y C:\n\n\nMostrar código\ndf_temp &lt;- data.frame(\n  id = c(1, 1, 1, 2, 2, 2, 3, 3, 3),\n  anio = rep(c(2019, 2020, 2021), 3),\n  segmento = c('A', 'A', 'B', 'B', 'C', 'C', 'C', 'B', 'C')\n)\ndf_temp\n\n\n  id anio segmento\n1  1 2019        A\n2  1 2020        A\n3  1 2021        B\n4  2 2019        B\n5  2 2020        C\n6  2 2021        C\n7  3 2019        C\n8  3 2020        B\n9  3 2021        C\n\n\nLa forma de realizar el análisis a nivel individual es mediante la función split() que genera los estados por los cuales transitó cada uno de los individuos de la muestra.\n\n\nMostrar código\nsplit(df_temp$segmento, df_temp$id)\n\n\n$`1`\n[1] \"A\" \"A\" \"B\"\n\n$`2`\n[1] \"B\" \"C\" \"C\"\n\n$`3`\n[1] \"C\" \"B\" \"C\"\n\n\nLa función markovchainFit() permite estimar la matriz de transición a partir de los datos por individuo.\n\n\nMostrar código\nmc &lt;- markovchainFit(data = split(df_temp$segmento, df_temp$id),\n                     method = 'mle' #  'bootstrap', 'laplacian'\n)\nmc$estimate\n\n\nMLE Fit \n A  3 - dimensional discrete Markov Chain defined by the following states: \n A, B, C \n The transition matrix  (by rows)  is defined as follows: \n    A   B   C\nA 0.5 0.5 0.0\nB 0.0 0.0 1.0\nC 0.0 0.5 0.5\n\n\nEsta matriz indica la probabilidad de transicionar al siguiente estado, considerando un estado inicial. En este sentido, cada fila representa el estado inicial, con lo cual un usuario que comienza en el estado A tiene 50% de probabilidad de mantenerse en el estado A y 50% de probabilidad de transicionar al estado B.\nNotar que la probabilidad de que alguien que comience en A transicione a C es 0 en este caso. Esto es así dado que en los datos no se incluyó ninguna observación en donde la se pase de un estado A a C."
+  },
+  {
+    "objectID": "posts/markov_wages/markov_wages.html#transición-en-segmentos-de-salarios",
+    "href": "posts/markov_wages/markov_wages.html#transición-en-segmentos-de-salarios",
+    "title": "Transiciones en salarios de egresados universitarios",
+    "section": "6.2. Transición en segmentos de salarios",
+    "text": "6.2. Transición en segmentos de salarios\nPara poder realizar el análisis, se busca ajustar la cadena de markov a partir de datos de cada individuo.\n\n\nMostrar código\nsplit(df_markov %&gt;% head(6) %&gt;% pull(segmento),\n      df_markov %&gt;% head(6) %&gt;% pull(id))\n\n\n$`2`\n[1] sin_empleo_registrado sin_empleo_registrado sin_empleo_registrado\nLevels: sin_empleo_registrado salario_bajo salario_medio salario_alto\n\n$`53`\n[1] salario_bajo          salario_bajo          sin_empleo_registrado\nLevels: sin_empleo_registrado salario_bajo salario_medio salario_alto\n\n\nA partir de estos datos, se ajusta la cadena de markov. En este caso, utilizando el método MLE (maximum likelihood estimation o estimación de máxima verosimilitud).\n\n\nMostrar código\nmc &lt;- markovchainFit(data = split(df_markov$segmento, df_markov$id),\n                     method = 'mle' #  'bootstrap', 'laplacian'\n)\n\n\nSe muestra en forma prolija la matriz de transición entre estados:\n\n\nMostrar código\ndata.frame(mc$estimate@transitionMatrix) %&gt;%\n  select(all_of(levels(df_markov$segmento))) %&gt;%\n  rownames_to_column('estado_inicial') %&gt;%\n  mutate(estado_inicial = factor(estado_inicial,\n                                 levels = levels(df_markov$segmento))) %&gt;%\n  arrange(estado_inicial) %&gt;%\n  gt(rowname_col = 'estado_inicial') %&gt;%\n  fmt_number(2:5) %&gt;%\n  tab_header(title = 'Matriz de transición') %&gt;%\n  opt_align_table_header('left') \n\n\n\n\n\n\n\n\n\nMatriz de transición\n\n\n\nsin_empleo_registrado\nsalario_bajo\nsalario_medio\nsalario_alto\n\n\n\n\nsin_empleo_registrado\n0.85\n0.09\n0.04\n0.02\n\n\nsalario_bajo\n0.13\n0.68\n0.16\n0.03\n\n\nsalario_medio\n0.06\n0.12\n0.67\n0.15\n\n\nsalario_alto\n0.05\n0.02\n0.12\n0.81\n\n\n\n\n\n\n\n\nEs posible visualizar la matriz de transición en forma de grafo. Esta matriz es similar a la que se contruyó con {igraph} 📦. Sin embargo, esta matriz considera la transición en 1 paso (un año), estimada a partir de las transiciones 2019-2020 y 2020-2021 en conjunto, mientras que en la visualización inicial se había considerado la transición en 2 años, a partir de un origen (2019) y destino (2021).\n\n\nMostrar código\nmc$color &lt;-\n  ifelse(mc$estimate@states == 'sin_empleo_registrado',\n         \"red\",\n         \"lightgrey\")\n\nplot(\n  mc$estimate,\n  edge.curved = 0.3,\n  edge.arrow.size = 0.5,\n  vertex.size = 20,\n  vertex.color = mc$color,\n  vertex.label.dist = 4,\n  vertex.label.font = 2\n)"
+  },
+  {
+    "objectID": "posts/markov_wages/markov_wages.html#probabilidad-en-2-años",
+    "href": "posts/markov_wages/markov_wages.html#probabilidad-en-2-años",
+    "title": "Transiciones en salarios de egresados universitarios",
+    "section": "Probabilidad en 2 años",
+    "text": "Probabilidad en 2 años\n📝Suponiendo que un individuo parte de un segmento “salario_bajo” en Noviembre 2022, se busca estimar la probabilidad de transicionar al segmento de “salario_alto” en Noviembre 2024.\nUna posible alternativa es considerar la matriz de transición inicial y realizar el cálculo manual:\n\n\nMostrar código\n# Prob de mantenerse en salario bajo en t=1 y pasar a salario alto en t=2\nprob_1b = mc$estimate@transitionMatrix %&gt;% data.frame() %&gt;%\n  filter(row.names(.) == 'salario_bajo') %&gt;% pull(salario_bajo)\n\nprob_2a = mc$estimate@transitionMatrix %&gt;% data.frame() %&gt;%\n  filter(row.names(.) == 'salario_bajo') %&gt;% pull(salario_alto)\n\nprob_ba = prob_1b * prob_2a\n\n# Prob de pasar a salario medio en t=1 y pasar a salario alto en t=2\nprob_1m = mc$estimate@transitionMatrix %&gt;% data.frame() %&gt;%\n  filter(row.names(.) == 'salario_bajo') %&gt;% pull(salario_medio)\n\nprob_2a = mc$estimate@transitionMatrix %&gt;% data.frame() %&gt;%\n  filter(row.names(.) == 'salario_medio') %&gt;% pull(salario_alto)\n\nprob_ma = prob_1m * prob_2a\n\n# Prob de pasar a salario alto en t=1 y mantenerse en salario alto en t=2\nprob_1a = mc$estimate@transitionMatrix %&gt;% data.frame() %&gt;%\n  filter(row.names(.) == 'salario_bajo') %&gt;% pull(salario_alto)\n\nprob_2a = mc$estimate@transitionMatrix %&gt;% data.frame() %&gt;%\n  filter(row.names(.) == 'salario_alto') %&gt;% pull(salario_alto)\n\nprob_aa = prob_1a * prob_2a\n\n# Prob de pasar a sin empleo registrado en t=1 y pasar a salario alto en t=2\nprob_1s = mc$estimate@transitionMatrix %&gt;% data.frame() %&gt;%\n  filter(row.names(.) == 'salario_bajo') %&gt;% pull(sin_empleo_registrado)\n\nprob_2a = mc$estimate@transitionMatrix %&gt;% data.frame() %&gt;%\n  filter(row.names(.) == 'sin_empleo_registrado') %&gt;% pull(salario_alto)\n\nprob_sa = prob_1s * prob_2a\n\nround((prob_ba + prob_ma + prob_aa + prob_sa), 2)\n\n\n[1] 0.07\n\n\nEsto es muy tedioso. Una forma más simple es utilizar la matriz de transición al cuadrado (2 años). Esto se denomina probabilidad de transición de n pasos. Notar que en ambos casos se obtiene el mismo resultado.\n\n\nMostrar código\nn = 2 \nmc_2y &lt;- mc$estimate ^ n\n\n\n\n\nMostrar código\ndata.frame(mc_2y@transitionMatrix) %&gt;%\n  select(all_of(levels(df_markov$segmento))) %&gt;%\n  rownames_to_column('estado_inicial') %&gt;%\n  mutate(estado_inicial = factor(estado_inicial,\n                                 levels = levels(df_markov$segmento))) %&gt;%\n  arrange(estado_inicial) %&gt;%\n  gt(rowname_col = 'estado_inicial') %&gt;%\n  fmt_number(2:5) %&gt;%\n  tab_style(\n    style = cell_fill(color = \"grey\"),\n    locations = cells_body(columns = salario_alto,\n                           rows = 2)\n  )\n\n\n\n\n\n\n\n\n\n\nsin_empleo_registrado\nsalario_bajo\nsalario_medio\nsalario_alto\n\n\n\n\nsin_empleo_registrado\n0.75\n0.14\n0.07\n0.04\n\n\nsalario_bajo\n0.22\n0.49\n0.22\n0.07\n\n\nsalario_medio\n0.11\n0.17\n0.49\n0.23\n\n\nsalario_alto\n0.09\n0.05\n0.18\n0.68\n\n\n\n\n\n\n\n\n⚠️ Este cálculo supone que la probabilidad de transición depende solo del estado actual (propiedad de Markov) y que se mantiene constante en el tiempo. En los datos, la proporción observada de individuos que pasaron de salario bajo en 2019 a salario alto en 2021 fue de 5% (ver el primer grafo), menor al 7% estimado por el modelo. Esto sugiere que la historia salarial previa también influye: quienes recién alcanzan un salario alto tienen menos probabilidad de mantenerlo que quienes ya lo tenían."
+  },
+  {
+    "objectID": "posts/markov_wages/markov_wages.html#contacto",
+    "href": "posts/markov_wages/markov_wages.html#contacto",
+    "title": "Transiciones en salarios de egresados universitarios",
+    "section": "Contacto ✉",
+    "text": "Contacto ✉\nKarina Bartolome, Linkedin, Twitter, Github, Blogpost"
+  },
+  {
+    "objectID": "posts/markov_wages/markov_wages.html#footnotes",
+    "href": "posts/markov_wages/markov_wages.html#footnotes",
+    "title": "Transiciones en salarios de egresados universitarios",
+    "section": "Notas",
+    "text": "Notas\n\n\nSpedicato (2017)↩︎\nCsardi y Nepusz (2006)↩︎"
+  },
+  {
+    "objectID": "posts/cluster_spotify/cluster_spotify.html",
+    "href": "posts/cluster_spotify/cluster_spotify.html",
+    "title": "Crea tu propio festival",
+    "section": "",
+    "text": "Hace unos días se difundió el uso de una aplicación para generar un flyer de un festival ficticio a partir de datos de tus artistas más escuchados en Spotify. Esto me llevó a querer reproducir el análisis en R.\nA continuación se presentan los pasos para generar el flyer de tu festival:"
+  },
+  {
+    "objectID": "posts/cluster_spotify/cluster_spotify.html#preprocesamiento",
+    "href": "posts/cluster_spotify/cluster_spotify.html#preprocesamiento",
+    "title": "Crea tu propio festival",
+    "section": "Preprocesamiento",
+    "text": "Preprocesamiento\nSe utiliza {tidymodels} 📦 para generar una receta simple de preprocesamiento de datos. En este caso, eliminando variables con varianza cercana a 0:\n\n\nMostrar código\npreproc &lt;- recipe( ~ ., data = df_clusters) %&gt;%\n  \n  update_role(artist, new_role = 'id') %&gt;%\n  \n  step_rm(followers_total, relevance) %&gt;%\n  \n  step_nzv(all_numeric()) \n\n\nSe transforman los datos con la receta de preproecsamiento:\n\n\nMostrar código\ndf_processed &lt;- preproc %&gt;%\n  prep() %&gt;%\n  juice()\n\n\nAhora se cuenta con solo 27 variables para las 50 observaciones:\n\n\nMostrar código\ndim(df_processed)\n\n\n[1] 49 14"
+  },
+  {
+    "objectID": "posts/cluster_spotify/cluster_spotify.html#clustering",
+    "href": "posts/cluster_spotify/cluster_spotify.html#clustering",
+    "title": "Crea tu propio festival",
+    "section": "Clustering",
+    "text": "Clustering\nSe utiliza el algoritmo kmeans para segmentar a los artistas en 3 grupos (3 centroides):\n\n\nMostrar código\nset.seed(1234)\nartists_clusters &lt;- df_processed %&gt;%\n  column_to_rownames('artist') %&gt;%\n  kmeans(centers = 3)\n\n\nSe utiliza la función augment() del paquete {broom} 📦, incluido en tidymodels, para concatenar la columna de cluster al df original:\n\n\nMostrar código\ndf_final &lt;- broom::augment(artists_clusters, df_clusters)\n\n\n\n\nMostrar código\ndf_final %&gt;% \n  group_by(.cluster) %&gt;% \n  summarise(n=n())\n\n\n# A tibble: 3 × 2\n  .cluster     n\n  &lt;fct&gt;    &lt;int&gt;\n1 1           32\n2 2            6\n3 3           11"
+  },
+  {
+    "objectID": "posts/cluster_spotify/cluster_spotify.html#contacto",
+    "href": "posts/cluster_spotify/cluster_spotify.html#contacto",
+    "title": "Crea tu propio festival",
+    "section": "Contacto ✉",
+    "text": "Contacto ✉\nKarina Bartolome, Linkedin, Twitter, Github, Blogpost"
+  },
+  {
+    "objectID": "cv/cv.html#contact",
+    "href": "cv/cv.html#contact",
+    "title": "Karina Bartolomé",
+    "section": "Contacto",
+    "text": "Contacto\n karinabartolome   karbartolome"
+  },
+  {
+    "objectID": "cv/cv.html#skills",
+    "href": "cv/cv.html#skills",
+    "title": "Karina Bartolomé",
+    "section": "Skills",
+    "text": "Skills\n\nEconomía / Estadística\nMachine learning / Optimización\nOpen source: R, python, git/github / MLFlow / Optuna\nOtros: GCP / AWS"
+  },
+  {
+    "objectID": "cv/cv.html#disclaimer",
+    "href": "cv/cv.html#disclaimer",
+    "title": "Karina Bartolomé",
+    "section": "Disclaimer",
+    "text": "Disclaimer\nÚltima actualización: 2026-12-30."
+  },
+  {
+    "objectID": "cv/cv.html#title",
+    "href": "cv/cv.html#title",
+    "title": "Karina Bartolomé",
+    "section": "Karina Bartolomé",
+    "text": "Karina Bartolomé\n\nEconomista | Data Scientist\nSoy Economista graduada en la Universidad Nacional de La Plata. Cuento con una especialización en métodos cuantitativos (UBA) y actualmente me encuentro finalizando la tesis de la maestría. Comencé mi carrera en ciencia de datos en el 2019, desempeñándome como data scientist en una fintech argentina (Ualá), en donde continúo trabajando como líder técnica de proyectos de machine learning."
+  },
+  {
+    "objectID": "cv/cv.html#educación",
+    "href": "cv/cv.html#educación",
+    "title": "Karina Bartolomé",
+    "section": "Educación",
+    "text": "Educación\n\nUniversidad de Buenos Aires (UBA)\nMaestría en métodos cuantitativos para la gestión y análisis de datos en organizaciones\nArgentina\nEn curso - 2024\n\n\nUniversidad de Buenos Aires (UBA)\nEspecialización en métodos cuantitativos para la gestión y análisis de datos en organizaciones\nArgentina\n2021\n\n\nUniversidad de La Plata (UNLP)\nLicenciatura en Economía\nArgentina\n2017"
+  },
+  {
+    "objectID": "cv/cv.html#experiencia-laboral",
+    "href": "cv/cv.html#experiencia-laboral",
+    "title": "Karina Bartolomé",
+    "section": "Experiencia laboral",
+    "text": "Experiencia laboral\n\nData Science Tech Lead\nUalá\nArgentina\n2022 - 2023\n\nCoordinación de proyectos de machine learning dentro del área de data science.\nHerramientas: python, SQL, GCP, GitHub\n\n\n\nData Scientist Sr\nUalá\nArgentina\n2021 - 2022\n\nDesarrollo de modelos de scoring crediticio, detección de fraude, entre otros. Principalmente en python\nUso de herramientas de GCP para procesamiento de datos y modelado.\nHerramientas: R, python, SQL, GCP, GitHub\n\n\n\nData Scientist Ssr\nUalá\nArgentina\n2019 - 2023\n\nInicio del área de data science en Ualá\nModelos de clasificaicón de texto con enfoques supervisados y no supervisado.\nSegmentación de la cartera de clientes (clustering)\nHerramientas: R, python, SQL, AWS, GitHub\n\n\n\nConsultora en finanzas\nOracle\nArgentina\n2018 - 2019\n\nConsultoría en finanzas de empresas durante la implementación del ERP NetSuite\nReportes personalizados (SQL)"
+  },
+  {
+    "objectID": "cv/cv.html#enseñanza",
+    "href": "cv/cv.html#enseñanza",
+    "title": "Karina Bartolomé",
+    "section": "Enseñanza",
+    "text": "Enseñanza\n\nUniversidad de Buenos Aires (UBA - FCE)\nMaestría en gestión y análisis de datos financieros\nArgentina\n2024 - Actualidad\nTaller de programación\n\nIntroducción a conceptos de programación en python para el análisis de datos.\n\n\n\nUniversidad de San Martin (UNSAM)\nDiplomatura en ciencias sociales computacionales y humanidades digitales\nArgentina\n2023\nIntroducción al modelado de datos\n\nRegresión lineal y logística. Estimación, mínimos cuadrados, máxima verosimilitud. Interpretación y medidas de bondad de ajuste.\nNociones de aprendizaje automático (clasificación y regresión). Evaluación y sobre-ajuste. • Introducción a tidymodels.\n\n\n\nEANT\nData Science\nArgentina\n2019 - 2021\n\nCurso de data science con python y R. Introducción a modelos de regresión y clasificación (sklearn y caret).\nCurso de Data Analytics con python. Visualización de datos, NLP (topic modelling) y dashboards (dash)."
+  },
+  {
+    "objectID": "cv/cv.html#cursos-y-otros-proyectos",
+    "href": "cv/cv.html#cursos-y-otros-proyectos",
+    "title": "Karina Bartolomé",
+    "section": "Cursos y otros proyectos",
+    "text": "Cursos y otros proyectos\n\nDS4A: Data science for all\nCorrelation One\nAmérica Latina\n2020\nDS4A es un programa de Softbank para capacitar a las personas del mundo en data science.\nNuestro proyecto final del curso, Topic modelling sobre reseñas de empresas fintech, fue elegido como el mejor de Argentina.\n\n\nSitios Web\nBlogs que mantengo en mis tiempos libres\nGlobal\nActualidad - 2020\n\nBlog personal\nBlog de visualizaciones\n\n\n\nPaquetes\nParticipé en el desarrollo de 2 paquetes en R\nGlobal\n2021\n\n{shinymatic}: Generar automáticamente todos los shiny inputs necesarios para simular una observación a partir de un dataframe.\n{sknifedatar}: Una extensión del paquete modeltime, para el modelado de múltiples series temporales."
+  },
+  {
+    "objectID": "about.html",
+    "href": "about.html",
+    "title": "About me",
+    "section": "",
+    "text": "Hola! 👋\nSoy Economista (UNLP) y especialista en Métodos Cuantitativos para la gestión y análisis de datos en organizaciones (UBA). Actualmente me encuentro finalizando la maestría (UBA). Comencé mi carrera en ciencia de datos en el 2018, desempeñándome como Data Scientist en una fintech argentina (Ualá), en donde continúo trabajando como Data Science Tech Lead. Anteriormente trabajé en consultoría financiera en Oracle.\nRegularmente publico posts vinculados a ciencia de datos: visualización, machine learning, entre otras cosas.\n➡️ Si te interesa que colaboremos en algún proyecto open source podes contactarme en cualquiera de mis redes."
+  },
+  {
+    "objectID": "cv/template_cv.html#contact",
+    "href": "cv/template_cv.html#contact",
+    "title": "[COMPLETAR NOMBRE]",
+    "section": "Contacto",
+    "text": "Contacto\n COMPLETAR   COMPLETAR"
+  },
+  {
+    "objectID": "cv/template_cv.html#skills",
+    "href": "cv/template_cv.html#skills",
+    "title": "[COMPLETAR NOMBRE]",
+    "section": "Herramientas",
+    "text": "Herramientas\n\n[COMPLETAR herramientas EJ: GCP]"
+  },
+  {
+    "objectID": "cv/template_cv.html#disclaimer",
+    "href": "cv/template_cv.html#disclaimer",
+    "title": "[COMPLETAR NOMBRE]",
+    "section": "Disclaimer",
+    "text": "Disclaimer\nÚltima actualización: 2026-12-30."
+  },
+  {
+    "objectID": "cv/template_cv.html#title",
+    "href": "cv/template_cv.html#title",
+    "title": "[COMPLETAR NOMBRE]",
+    "section": "[COMPLETAR NOMBRE Y APELLIDO]",
+    "text": "[COMPLETAR NOMBRE Y APELLIDO]\n\n[COMPLETAR ROL: EJ: DATA SCIENTIST / ECONOMISTA]\n[COMPLETAR DESCRIPCIÓN]"
+  },
+  {
+    "objectID": "cv/template_cv.html#educación",
+    "href": "cv/template_cv.html#educación",
+    "title": "[COMPLETAR NOMBRE]",
+    "section": "Educación",
+    "text": "Educación\n\n[COMPLETAR INSTITUCIÓN]\n[COMPLETAR TÍTULO]\nArgentina\n[AÑO FIN] - [AÑO INICIO]\n\n\n[COMPLETAR INSTITUCIÓN]\n[COMPLETAR TÍTULO]\nArgentina\n[AÑO FIN] - [AÑO INICIO]"
+  },
+  {
+    "objectID": "cv/template_cv.html#experiencia-laboral",
+    "href": "cv/template_cv.html#experiencia-laboral",
+    "title": "[COMPLETAR NOMBRE]",
+    "section": "Experiencia laboral",
+    "text": "Experiencia laboral\n\n[COMPLETAR ROL]\n[COMPLETAR EMPRESA]\nArgentina\n[AÑO FIN] - [AÑO INICIO]\n\n[COMPLETAR TAREAS]\n\n\n\n[COMPLETAR ROL]\n[COMPLETAR EMPRESA]\nArgentina\n[AÑO FIN] - [AÑO INICIO]\n\n[COMPLETAR TAREAS]"
+  },
+  {
+    "objectID": "cv/template_cv.html#enseñanza",
+    "href": "cv/template_cv.html#enseñanza",
+    "title": "[COMPLETAR NOMBRE]",
+    "section": "Enseñanza",
+    "text": "Enseñanza\n\n[COMPLETAR INSTITUCIÓN]\n[COMPLETAR TÍTULO]\nArgentina\n[AÑO FIN] - [AÑO INICIO]"
+  },
+  {
+    "objectID": "cv/template_cv.html#cursos-y-otros-proyectos",
+    "href": "cv/template_cv.html#cursos-y-otros-proyectos",
+    "title": "[COMPLETAR NOMBRE]",
+    "section": "Cursos y otros proyectos",
+    "text": "Cursos y otros proyectos\n\n[COMPLETAR]\n[COMPLETAR]\n\n\n[COMPLETAR OTRA SECCIÓN]\n[COMPLETAR]"
+  },
+  {
+    "objectID": "index.html",
+    "href": "index.html",
+    "title": "Karina Bartolomé - Blog.",
+    "section": "",
+    "text": "Probabilidad de sobrevivir al hundimiento del Titanic\n\n\n\n\n\n\nr\n\n\nstatistics\n\n\nclassification\n\n\n\nModelos de regresión logística en R con el dataset del Titanic: interpretación de coeficientes, efectos marginales y predicciones \n\n\n\n\n\nJan 23, 2023\n\n\n\n\n\n\n\n\n\n\n\n\nTransiciones en salarios de egresados universitarios\n\n\n\n\n\n\nr\n\n\nstatistics\n\n\nmarkov\n\n\nwages\n\n\nargentina\n\n\n\n¿Qué probabilidad tiene un egresado universitario en Argentina de pasar de un salario bajo a uno alto en dos años? Una estimación con cadenas de Markov en R. \n\n\n\n\n\nDec 4, 2022\n\n\n\n\n\n\n\n\n\n\n\n\nCrea tu propio festival\n\n\n\n\n\n\nr\n\n\nvisualization\n\n\nclustering\n\n\nspotify\n\n\n\nGeneración de un flyer de un festival a partir de datos de Spotify personales (artistas más escuchados) \n\n\n\n\n\nNov 29, 2022\n\n\n\n\n\n\n\n\n\n\n\n\nPipelines en Scikit-Learn\n\n\n\n\n\n\npython\n\n\nscikit-learn\n\n\nmachine learning\n\n\npipelines\n\n\n\nPredicción de precios de propiedades mediante el uso de pipelines en Scikit-Learn. \n\n\n\n\n\nJun 16, 2022\n\n\n\n\n\n\n\n\n\n\n\n\nUso del subte en la Ciudad Autónoma de Buenos Aires\n\n\n\n\n\n\nr\n\n\nvisualization\n\n\ntables\n\n\ntransportation\n\n\nargentina\n\n\n\nMediante el uso de datos de uso del subte en CABA, se explican distintas funcionalidades de los paquetes gt (grammar of tables) y ggplot2 (grammar of graphics). \n\n\n\n\n\nJan 15, 2022\n\n\n\n\n\n\n\n\n\n\n\n\nAnálisis multivariado de características de las viviendas, educación y empleo en Argentina\n\n\n\n\n\n\nr\n\n\nstatistics\n\n\npca\n\n\nclustering\n\n\npoverty\n\n\nargentina\n\n\n\nSe analizan datos departamentales con el objetivo de reducir la dimensionalidad, segmentar en grupos y explicar las diferencias entre los grupos generados. \n\n\n\n\n\nJul 28, 2021\n\n\n\n\n\n\n\n\n\n\n\n\nTidypandas\n\n\n\n\n\n\nr\n\n\npython\n\n\ntidyverse\n\n\npandas\n\n\n\nUtilizar R y Python en Rstudio es cada vez más simple. En este post, se muestran las similitudes y diferencias entre tidyverse y pandas para la manipulación de datos. \n\n\n\n\n\nJun 13, 2021\n\n\nKarina Bartolomé, Rafael Zambrano\n\n\n\n\n\n\n\n\n\n\n\n\nRedes en el comercio internacional\n\n\n\n\n\n\nr\n\n\npython\n\n\nvisualization\n\n\nnetworks\n\n\ntrade\n\n\n\nAplicación de la teoría de redes a las relaciones comerciales entre países. Este post busca describir un dashboard de redes comerciales que creé y, al mismo tiempo, probar el funcionamiento de python en Rstudio. \n\n\n\n\n\nJan 20, 2021\n\n\n\n\n\n\nNo matching items"
+  },
+  {
     "objectID": "posts/multivariate_poverty/multivariate_poverty.html",
     "href": "posts/multivariate_poverty/multivariate_poverty.html",
     "title": "Análisis multivariado de características de las viviendas, educación y empleo en Argentina",
@@ -196,200 +392,53 @@
     "text": "Notas\n\n\nhttps://mapa.poblaciones.org/map/42901↩︎\nhttps://precensodeviviendas.indec.gob.ar/↩︎"
   },
   {
-    "objectID": "index.html",
-    "href": "index.html",
-    "title": "Karina Bartolomé - Blog.",
-    "section": "",
-    "text": "Probabilidad de sobrevivir al hundimiento del Titanic\n\n\n\n\n\n\nr\n\n\nstatistics\n\n\nclassification\n\n\n\nModelos de regresión logística en R con el dataset del Titanic: interpretación de coeficientes, efectos marginales y predicciones \n\n\n\n\n\nJan 23, 2023\n\n\n\n\n\n\n\n\n\n\n\n\nTransiciones en salarios de egresados universitarios\n\n\n\n\n\n\nr\n\n\nstatistics\n\n\nmarkov\n\n\nwages\n\n\nargentina\n\n\n\n¿Qué probabilidad tiene un egresado universitario en Argentina de pasar de un salario bajo a uno alto en dos años? Una estimación con cadenas de Markov en R. \n\n\n\n\n\nDec 4, 2022\n\n\n\n\n\n\n\n\n\n\n\n\nCrea tu propio festival\n\n\n\n\n\n\nr\n\n\nvisualization\n\n\nclustering\n\n\nspotify\n\n\n\nGeneración de un flyer de un festival a partir de datos de Spotify personales (artistas más escuchados) \n\n\n\n\n\nNov 29, 2022\n\n\n\n\n\n\n\n\n\n\n\n\nPipelines en Scikit-Learn\n\n\n\n\n\n\npython\n\n\nscikit-learn\n\n\nmachine learning\n\n\npipelines\n\n\n\nPredicción de precios de propiedades mediante el uso de pipelines en Scikit-Learn. \n\n\n\n\n\nJun 16, 2022\n\n\n\n\n\n\n\n\n\n\n\n\nUso del subte en la Ciudad Autónoma de Buenos Aires\n\n\n\n\n\n\nr\n\n\nvisualization\n\n\ntables\n\n\ntransportation\n\n\nargentina\n\n\n\nMediante el uso de datos de uso del subte en CABA, se explican distintas funcionalidades de los paquetes gt (grammar of tables) y ggplot2 (grammar of graphics). \n\n\n\n\n\nJan 15, 2022\n\n\n\n\n\n\n\n\n\n\n\n\nAnálisis multivariado de características de las viviendas, educación y empleo en Argentina\n\n\n\n\n\n\nr\n\n\nstatistics\n\n\npca\n\n\nclustering\n\n\npoverty\n\n\nargentina\n\n\n\nSe analizan datos departamentales con el objetivo de reducir la dimensionalidad, segmentar en grupos y explicar las diferencias entre los grupos generados. \n\n\n\n\n\nJul 28, 2021\n\n\n\n\n\n\n\n\n\n\n\n\nRedes en el comercio internacional\n\n\n\n\n\n\nr\n\n\npython\n\n\nvisualization\n\n\nnetworks\n\n\ntrade\n\n\n\nAplicación de la teoría de redes a las relaciones comerciales entre países. Este post busca describir un dashboard de redes comerciales que creé y, al mismo tiempo, probar el funcionamiento de python en Rstudio. \n\n\n\n\n\nJan 20, 2021\n\n\n\n\n\n\nNo matching items"
+    "objectID": "posts/tidypandas/tidypandas.html#tidyverse",
+    "href": "posts/tidypandas/tidypandas.html#tidyverse",
+    "title": "Tidypandas",
+    "section": "Tidyverse %>%",
+    "text": "Tidyverse %&gt;%\n\npeliculas_por_año &lt;- df %&gt;% \n  filter(!is.na(year)) %&gt;% \n  group_by(year) %&gt;% \n  summarise(number_of_films=n())\n\n\n\n\n\n\n\n\n\n\nCantidad de películas por año\n\n\nyear\nnumber_of_films\n\n\n\n\n1894\n1\n\n\n1906\n1\n\n\n1911\n5\n\n\n\n\n\n\n\n\n\n\nMostrar código\npeliculas_por_año %&gt;% \n  ggplot(aes(x=year,y=number_of_films))+\n  geom_line(color='blue')+\n  theme_minimal()+\n  labs(x='Año',\n       y='Cantidad de películas',\n       title='Cantidad de películas por año')"
   },
   {
-    "objectID": "cv/template_cv.html#contact",
-    "href": "cv/template_cv.html#contact",
-    "title": "[COMPLETAR NOMBRE]",
-    "section": "Contacto",
-    "text": "Contacto\n COMPLETAR   COMPLETAR"
+    "objectID": "posts/tidypandas/tidypandas.html#pandas",
+    "href": "posts/tidypandas/tidypandas.html#pandas",
+    "title": "Tidypandas",
+    "section": "Pandas 🐼",
+    "text": "Pandas 🐼\n\npeliculas_por_anio = (r.df\n  .query('~year.isna()', engine='python')\n  .groupby('year', as_index=False)\n  .size()\n  .rename({'size':'number_of_films'}, axis=1)\n) \n\n\n\n\n\n\n\n\n\n\nCantidad de películas por año\n\n\nyear\nnumber_of_films\n\n\n\n\n1894\n1\n\n\n1906\n1\n\n\n1911\n5\n\n\n\n\n\n\n\n\n\n\nMostrar código\npy$peliculas_por_anio %&gt;% \n  ggplot(aes(x=year,y=number_of_films))+\n  geom_line(color='blue')+\n  theme_minimal()+\n  labs(x='Año',y='Cantidad de películas',\n       title='Cantidad de películas por año')"
   },
   {
-    "objectID": "cv/template_cv.html#skills",
-    "href": "cv/template_cv.html#skills",
-    "title": "[COMPLETAR NOMBRE]",
-    "section": "Herramientas",
-    "text": "Herramientas\n\n[COMPLETAR herramientas EJ: GCP]"
+    "objectID": "posts/tidypandas/tidypandas.html#tidyverse-1",
+    "href": "posts/tidypandas/tidypandas.html#tidyverse-1",
+    "title": "Tidypandas",
+    "section": "Tidyverse %>%",
+    "text": "Tidyverse %&gt;%\n\npeliculas_paises &lt;- df %&gt;% \n  filter(country %in% paises_frecuentes) %&gt;% \n  group_by(country,year) %&gt;% \n  summarise(avg_vote = mean(avg_vote),\n            number = n()) \n\n\n\n\n\n\n\n\n\n\nCantidad y promedio de votos por país y año\n\n\ncountry\nyear\navg_vote\nnumber\n\n\n\n\nCanada\n1919\n6.3\n1\n\n\nCanada\n1947\n6.3\n1\n\n\nCanada\n1952\n3.7\n1\n\n\n\n\n\n\n\n\n\n\nMostrar código\np1 &lt;- peliculas_paises %&gt;% \n  ggplot(aes(x = year, y = number)) +\n  geom_line(color='blue') +\n  scale_x_continuous()+\n  facet_wrap(~ country, nrow = 2)+\n  theme_minimal()+\n  labs(x='Año', y='Cantidad de películas',\n       title='Cantidad de películas por país y año')\n\np2 &lt;- peliculas_paises %&gt;% \n  ggplot(aes(x = year, y = avg_vote)) +\n  geom_line(color='red') +\n  scale_x_continuous()+\n  facet_wrap(~ country, nrow = 2)+\n  theme_minimal()+\n  labs(x='Año', y='Promedio de votos',\n       title='Promedio de votos por país y año')\n\np1 / p2"
   },
   {
-    "objectID": "cv/template_cv.html#disclaimer",
-    "href": "cv/template_cv.html#disclaimer",
-    "title": "[COMPLETAR NOMBRE]",
-    "section": "Disclaimer",
-    "text": "Disclaimer\nÚltima actualización: 2026-12-30."
+    "objectID": "posts/tidypandas/tidypandas.html#pandas-1",
+    "href": "posts/tidypandas/tidypandas.html#pandas-1",
+    "title": "Tidypandas",
+    "section": "Pandas 🐼",
+    "text": "Pandas 🐼\n\npaises_frecuentes = r.paises_frecuentes\npeliculas_paises = (r.df\n  .query(\"country.isin(@paises_frecuentes)\",engine='python')\n  .groupby(['country','year'],as_index=False)\n  .agg(avg_vote=('avg_vote', 'mean'), \n       number=('imdb_title_id', 'count'))\n)\n\n\n\n\n\n\n\n\n\n\nCantidad y promedio de votos por país y año\n\n\ncountry\nyear\navg_vote\nnumber\n\n\n\n\nCanada\n1919\n6.3\n1\n\n\nCanada\n1947\n6.3\n1\n\n\nCanada\n1952\n3.7\n1\n\n\n\n\n\n\n\n\n\n\nMostrar código\np1 &lt;- py$peliculas_paises %&gt;% \n  ggplot(aes(x = year, y = number)) +\n  geom_line(color='blue') +\n  scale_x_continuous()+\n  facet_wrap(~ country, nrow = 2)+\n  theme_minimal()\n\np2 &lt;- py$peliculas_paises %&gt;% \n  ggplot(aes(x = year, y = avg_vote)) +\n  geom_line(color='red') +\n  scale_x_continuous()+\n  facet_wrap(~ country, nrow = 2)+\n  theme_minimal()\n\np1 / p2"
   },
   {
-    "objectID": "cv/template_cv.html#title",
-    "href": "cv/template_cv.html#title",
-    "title": "[COMPLETAR NOMBRE]",
-    "section": "[COMPLETAR NOMBRE Y APELLIDO]",
-    "text": "[COMPLETAR NOMBRE Y APELLIDO]\n\n[COMPLETAR ROL: EJ: DATA SCIENTIST / ECONOMISTA]\n[COMPLETAR DESCRIPCIÓN]"
+    "objectID": "posts/tidypandas/tidypandas.html#tidyverse-2",
+    "href": "posts/tidypandas/tidypandas.html#tidyverse-2",
+    "title": "Tidypandas",
+    "section": "Tidyverse %>%",
+    "text": "Tidyverse %&gt;%\n\ngenero &lt;- df %&gt;% \n  filter(country %in% paises_frecuentes) %&gt;% \n  select(country, imdb_title_id, contains('allages')) %&gt;% \n  drop_na() %&gt;% \n  mutate(\n    preferencia_masculina = ifelse(males_allages_avg_vote&gt;females_allages_avg_vote,\n    1,0)) %&gt;% \n  group_by(country) %&gt;% \n  summarise(avg_vote_male = mean(males_allages_avg_vote),\n            avg_vote_female = mean(females_allages_avg_vote),\n            observaciones = n(),\n            preferencia_masculina = sum(preferencia_masculina)) %&gt;% \n  mutate(preferencia_masculina = preferencia_masculina/observaciones*100) %&gt;% \n  select(-observaciones) %&gt;% \n  pivot_longer(-country) \n\n\n\n\n\n\n\n\n\n\nGénero y votos\n\n\ncountry\nname\nvalue\n\n\n\n\nCanada\navg_vote_female\n5.584897\n\n\nCanada\navg_vote_male\n5.323709\n\n\nCanada\npreferencia_masculina\n27.207107\n\n\n\n\n\n\n\n\n\n\nMostrar código\ngenero %&gt;% \n  ggplot(aes(x=value, y=country, fill=country, color=name))+\n  geom_segment(aes(y=country, yend=country, x=0, xend=value, color=name), size=0.5) +\n  geom_point( size=3, fill=alpha(\"white\", 0.3), alpha=0.9, shape=21, stroke=1) +\n  scale_fill_viridis_d(option='B')+\n  facet_wrap(~name, scales='free', nrow=3)+\n  theme_minimal()+\n  theme(legend.position='none')+\n  labs(x='Valor', y='País',\n       title='Promedio de votos femeninos y masculinos. % de preferencia masculina')"
   },
   {
-    "objectID": "cv/template_cv.html#educación",
-    "href": "cv/template_cv.html#educación",
-    "title": "[COMPLETAR NOMBRE]",
-    "section": "Educación",
-    "text": "Educación\n\n[COMPLETAR INSTITUCIÓN]\n[COMPLETAR TÍTULO]\nArgentina\n[AÑO FIN] - [AÑO INICIO]\n\n\n[COMPLETAR INSTITUCIÓN]\n[COMPLETAR TÍTULO]\nArgentina\n[AÑO FIN] - [AÑO INICIO]"
+    "objectID": "posts/tidypandas/tidypandas.html#pandas-2",
+    "href": "posts/tidypandas/tidypandas.html#pandas-2",
+    "title": "Tidypandas",
+    "section": "Pandas 🐼",
+    "text": "Pandas 🐼\n\ngenero = (r.df\n  .query(\"country.isin(@paises_frecuentes)\",engine='python')\n  .filter(items = ['country','imdb_title_id']+r.df.filter(regex='allages').columns.tolist())\n  .dropna()\n  .assign(\n    preferencia_masculina = lambda x: np.where(x['males_allages_avg_vote']&gt;x['females_allages_avg_vote'],1,0)\n  )\n  .groupby(['country'], as_index=False)\n  .agg(avg_votes_male   =('males_allages_avg_vote', 'mean'), \n       avg_votes_female =('females_allages_avg_vote', 'mean'), \n       observaciones=('imdb_title_id', 'count'),\n       preferencia_masculina = ('preferencia_masculina','sum')\n   )\n   .assign(preferencia_masculina = lambda x: x['preferencia_masculina']/x['observaciones']*100)\n   .drop(['observaciones'],axis=1)\n   .melt(id_vars='country')\n   .rename({'variable':'name'},axis=1)\n)\n\n\n\n\n\n\n\n\n\n\nGénero y votos\n\n\ncountry\nname\nvalue\n\n\n\n\nCanada\navg_votes_female\n5.584897\n\n\nCanada\navg_votes_male\n5.323709\n\n\nCanada\npreferencia_masculina\n27.207107\n\n\n\n\n\n\n\n\n\n\nMostrar código\npy$genero %&gt;% \n  ggplot(aes(x=value, y=country, fill=country, color=name))+\n  geom_segment(aes(y=country, yend=country, x=0, xend=value, color=name), size=0.5) +\n  geom_point( size=3, fill=alpha(\"white\", 0.3), alpha=0.9, shape=21, stroke=1) +\n  scale_fill_viridis_d(option='B')+\n  facet_wrap(~name, scales='free', nrow=3)+\n  theme_minimal()+\n  theme(legend.position='none') +\n  labs(x='Valor', y='País',\n       title='Promedio de votos femeninos y masculinos. % de preferencia masculina')"
   },
   {
-    "objectID": "cv/template_cv.html#experiencia-laboral",
-    "href": "cv/template_cv.html#experiencia-laboral",
-    "title": "[COMPLETAR NOMBRE]",
-    "section": "Experiencia laboral",
-    "text": "Experiencia laboral\n\n[COMPLETAR ROL]\n[COMPLETAR EMPRESA]\nArgentina\n[AÑO FIN] - [AÑO INICIO]\n\n[COMPLETAR TAREAS]\n\n\n\n[COMPLETAR ROL]\n[COMPLETAR EMPRESA]\nArgentina\n[AÑO FIN] - [AÑO INICIO]\n\n[COMPLETAR TAREAS]"
-  },
-  {
-    "objectID": "cv/template_cv.html#enseñanza",
-    "href": "cv/template_cv.html#enseñanza",
-    "title": "[COMPLETAR NOMBRE]",
-    "section": "Enseñanza",
-    "text": "Enseñanza\n\n[COMPLETAR INSTITUCIÓN]\n[COMPLETAR TÍTULO]\nArgentina\n[AÑO FIN] - [AÑO INICIO]"
-  },
-  {
-    "objectID": "cv/template_cv.html#cursos-y-otros-proyectos",
-    "href": "cv/template_cv.html#cursos-y-otros-proyectos",
-    "title": "[COMPLETAR NOMBRE]",
-    "section": "Cursos y otros proyectos",
-    "text": "Cursos y otros proyectos\n\n[COMPLETAR]\n[COMPLETAR]\n\n\n[COMPLETAR OTRA SECCIÓN]\n[COMPLETAR]"
-  },
-  {
-    "objectID": "about.html",
-    "href": "about.html",
-    "title": "About me",
-    "section": "",
-    "text": "Hola! 👋\nSoy Economista (UNLP) y especialista en Métodos Cuantitativos para la gestión y análisis de datos en organizaciones (UBA). Actualmente me encuentro finalizando la maestría (UBA). Comencé mi carrera en ciencia de datos en el 2018, desempeñándome como Data Scientist en una fintech argentina (Ualá), en donde continúo trabajando como Data Science Tech Lead. Anteriormente trabajé en consultoría financiera en Oracle.\nRegularmente publico posts vinculados a ciencia de datos: visualización, machine learning, entre otras cosas.\n➡️ Si te interesa que colaboremos en algún proyecto open source podes contactarme en cualquiera de mis redes."
-  },
-  {
-    "objectID": "cv/cv.html#contact",
-    "href": "cv/cv.html#contact",
-    "title": "Karina Bartolomé",
-    "section": "Contacto",
-    "text": "Contacto\n karinabartolome   karbartolome"
-  },
-  {
-    "objectID": "cv/cv.html#skills",
-    "href": "cv/cv.html#skills",
-    "title": "Karina Bartolomé",
-    "section": "Skills",
-    "text": "Skills\n\nEconomía / Estadística\nMachine learning / Optimización\nOpen source: R, python, git/github / MLFlow / Optuna\nOtros: GCP / AWS"
-  },
-  {
-    "objectID": "cv/cv.html#disclaimer",
-    "href": "cv/cv.html#disclaimer",
-    "title": "Karina Bartolomé",
-    "section": "Disclaimer",
-    "text": "Disclaimer\nÚltima actualización: 2026-12-30."
-  },
-  {
-    "objectID": "cv/cv.html#title",
-    "href": "cv/cv.html#title",
-    "title": "Karina Bartolomé",
-    "section": "Karina Bartolomé",
-    "text": "Karina Bartolomé\n\nEconomista | Data Scientist\nSoy Economista graduada en la Universidad Nacional de La Plata. Cuento con una especialización en métodos cuantitativos (UBA) y actualmente me encuentro finalizando la tesis de la maestría. Comencé mi carrera en ciencia de datos en el 2019, desempeñándome como data scientist en una fintech argentina (Ualá), en donde continúo trabajando como líder técnica de proyectos de machine learning."
-  },
-  {
-    "objectID": "cv/cv.html#educación",
-    "href": "cv/cv.html#educación",
-    "title": "Karina Bartolomé",
-    "section": "Educación",
-    "text": "Educación\n\nUniversidad de Buenos Aires (UBA)\nMaestría en métodos cuantitativos para la gestión y análisis de datos en organizaciones\nArgentina\nEn curso - 2024\n\n\nUniversidad de Buenos Aires (UBA)\nEspecialización en métodos cuantitativos para la gestión y análisis de datos en organizaciones\nArgentina\n2021\n\n\nUniversidad de La Plata (UNLP)\nLicenciatura en Economía\nArgentina\n2017"
-  },
-  {
-    "objectID": "cv/cv.html#experiencia-laboral",
-    "href": "cv/cv.html#experiencia-laboral",
-    "title": "Karina Bartolomé",
-    "section": "Experiencia laboral",
-    "text": "Experiencia laboral\n\nData Science Tech Lead\nUalá\nArgentina\n2022 - 2023\n\nCoordinación de proyectos de machine learning dentro del área de data science.\nHerramientas: python, SQL, GCP, GitHub\n\n\n\nData Scientist Sr\nUalá\nArgentina\n2021 - 2022\n\nDesarrollo de modelos de scoring crediticio, detección de fraude, entre otros. Principalmente en python\nUso de herramientas de GCP para procesamiento de datos y modelado.\nHerramientas: R, python, SQL, GCP, GitHub\n\n\n\nData Scientist Ssr\nUalá\nArgentina\n2019 - 2023\n\nInicio del área de data science en Ualá\nModelos de clasificaicón de texto con enfoques supervisados y no supervisado.\nSegmentación de la cartera de clientes (clustering)\nHerramientas: R, python, SQL, AWS, GitHub\n\n\n\nConsultora en finanzas\nOracle\nArgentina\n2018 - 2019\n\nConsultoría en finanzas de empresas durante la implementación del ERP NetSuite\nReportes personalizados (SQL)"
-  },
-  {
-    "objectID": "cv/cv.html#enseñanza",
-    "href": "cv/cv.html#enseñanza",
-    "title": "Karina Bartolomé",
-    "section": "Enseñanza",
-    "text": "Enseñanza\n\nUniversidad de Buenos Aires (UBA - FCE)\nMaestría en gestión y análisis de datos financieros\nArgentina\n2024 - Actualidad\nTaller de programación\n\nIntroducción a conceptos de programación en python para el análisis de datos.\n\n\n\nUniversidad de San Martin (UNSAM)\nDiplomatura en ciencias sociales computacionales y humanidades digitales\nArgentina\n2023\nIntroducción al modelado de datos\n\nRegresión lineal y logística. Estimación, mínimos cuadrados, máxima verosimilitud. Interpretación y medidas de bondad de ajuste.\nNociones de aprendizaje automático (clasificación y regresión). Evaluación y sobre-ajuste. • Introducción a tidymodels.\n\n\n\nEANT\nData Science\nArgentina\n2019 - 2021\n\nCurso de data science con python y R. Introducción a modelos de regresión y clasificación (sklearn y caret).\nCurso de Data Analytics con python. Visualización de datos, NLP (topic modelling) y dashboards (dash)."
-  },
-  {
-    "objectID": "cv/cv.html#cursos-y-otros-proyectos",
-    "href": "cv/cv.html#cursos-y-otros-proyectos",
-    "title": "Karina Bartolomé",
-    "section": "Cursos y otros proyectos",
-    "text": "Cursos y otros proyectos\n\nDS4A: Data science for all\nCorrelation One\nAmérica Latina\n2020\nDS4A es un programa de Softbank para capacitar a las personas del mundo en data science.\nNuestro proyecto final del curso, Topic modelling sobre reseñas de empresas fintech, fue elegido como el mejor de Argentina.\n\n\nSitios Web\nBlogs que mantengo en mis tiempos libres\nGlobal\nActualidad - 2020\n\nBlog personal\nBlog de visualizaciones\n\n\n\nPaquetes\nParticipé en el desarrollo de 2 paquetes en R\nGlobal\n2021\n\n{shinymatic}: Generar automáticamente todos los shiny inputs necesarios para simular una observación a partir de un dataframe.\n{sknifedatar}: Una extensión del paquete modeltime, para el modelado de múltiples series temporales."
-  },
-  {
-    "objectID": "posts/cluster_spotify/cluster_spotify.html",
-    "href": "posts/cluster_spotify/cluster_spotify.html",
-    "title": "Crea tu propio festival",
-    "section": "",
-    "text": "Hace unos días se difundió el uso de una aplicación para generar un flyer de un festival ficticio a partir de datos de tus artistas más escuchados en Spotify. Esto me llevó a querer reproducir el análisis en R.\nA continuación se presentan los pasos para generar el flyer de tu festival:"
-  },
-  {
-    "objectID": "posts/cluster_spotify/cluster_spotify.html#preprocesamiento",
-    "href": "posts/cluster_spotify/cluster_spotify.html#preprocesamiento",
-    "title": "Crea tu propio festival",
-    "section": "Preprocesamiento",
-    "text": "Preprocesamiento\nSe utiliza {tidymodels} 📦 para generar una receta simple de preprocesamiento de datos. En este caso, eliminando variables con varianza cercana a 0:\n\n\nMostrar código\npreproc &lt;- recipe( ~ ., data = df_clusters) %&gt;%\n  \n  update_role(artist, new_role = 'id') %&gt;%\n  \n  step_rm(followers_total, relevance) %&gt;%\n  \n  step_nzv(all_numeric()) \n\n\nSe transforman los datos con la receta de preproecsamiento:\n\n\nMostrar código\ndf_processed &lt;- preproc %&gt;%\n  prep() %&gt;%\n  juice()\n\n\nAhora se cuenta con solo 27 variables para las 50 observaciones:\n\n\nMostrar código\ndim(df_processed)\n\n\n[1] 49 14"
-  },
-  {
-    "objectID": "posts/cluster_spotify/cluster_spotify.html#clustering",
-    "href": "posts/cluster_spotify/cluster_spotify.html#clustering",
-    "title": "Crea tu propio festival",
-    "section": "Clustering",
-    "text": "Clustering\nSe utiliza el algoritmo kmeans para segmentar a los artistas en 3 grupos (3 centroides):\n\n\nMostrar código\nset.seed(1234)\nartists_clusters &lt;- df_processed %&gt;%\n  column_to_rownames('artist') %&gt;%\n  kmeans(centers = 3)\n\n\nSe utiliza la función augment() del paquete {broom} 📦, incluido en tidymodels, para concatenar la columna de cluster al df original:\n\n\nMostrar código\ndf_final &lt;- broom::augment(artists_clusters, df_clusters)\n\n\n\n\nMostrar código\ndf_final %&gt;% \n  group_by(.cluster) %&gt;% \n  summarise(n=n())\n\n\n# A tibble: 3 × 2\n  .cluster     n\n  &lt;fct&gt;    &lt;int&gt;\n1 1           32\n2 2            6\n3 3           11"
-  },
-  {
-    "objectID": "posts/cluster_spotify/cluster_spotify.html#contacto",
-    "href": "posts/cluster_spotify/cluster_spotify.html#contacto",
-    "title": "Crea tu propio festival",
-    "section": "Contacto ✉",
-    "text": "Contacto ✉\nKarina Bartolome, Linkedin, Twitter, Github, Blogpost"
-  },
-  {
-    "objectID": "posts/markov_wages/markov_wages.html",
-    "href": "posts/markov_wages/markov_wages.html",
-    "title": "Transiciones en salarios de egresados universitarios",
-    "section": "",
-    "text": "El objetivo de este post es mostrar algunas posibles aplicaciones de cadenas de Markov para el análisis de datos. Para ello, se utilizan datos de salarios de egresados universitarios en Argentina."
-  },
-  {
-    "objectID": "posts/markov_wages/markov_wages.html#ejemplo-simple",
-    "href": "posts/markov_wages/markov_wages.html#ejemplo-simple",
-    "title": "Transiciones en salarios de egresados universitarios",
-    "section": "6.1. Ejemplo simple",
-    "text": "6.1. Ejemplo simple\nSupongamos que se cuenta con datos para 3 individuos, que entre 2019 y 2021 transicionan entre los segmentos A, B y C:\n\n\nMostrar código\ndf_temp &lt;- data.frame(\n  id = c(1, 1, 1, 2, 2, 2, 3, 3, 3),\n  anio = rep(c(2019, 2020, 2021), 3),\n  segmento = c('A', 'A', 'B', 'B', 'C', 'C', 'C', 'B', 'C')\n)\ndf_temp\n\n\n  id anio segmento\n1  1 2019        A\n2  1 2020        A\n3  1 2021        B\n4  2 2019        B\n5  2 2020        C\n6  2 2021        C\n7  3 2019        C\n8  3 2020        B\n9  3 2021        C\n\n\nLa forma de realizar el análisis a nivel individual es mediante la función split() que genera los estados por los cuales transitó cada uno de los individuos de la muestra.\n\n\nMostrar código\nsplit(df_temp$segmento, df_temp$id)\n\n\n$`1`\n[1] \"A\" \"A\" \"B\"\n\n$`2`\n[1] \"B\" \"C\" \"C\"\n\n$`3`\n[1] \"C\" \"B\" \"C\"\n\n\nLa función markovchainFit() permite estimar la matriz de transición a partir de los datos por individuo.\n\n\nMostrar código\nmc &lt;- markovchainFit(data = split(df_temp$segmento, df_temp$id),\n                     method = 'mle' #  'bootstrap', 'laplacian'\n)\nmc$estimate\n\n\nMLE Fit \n A  3 - dimensional discrete Markov Chain defined by the following states: \n A, B, C \n The transition matrix  (by rows)  is defined as follows: \n    A   B   C\nA 0.5 0.5 0.0\nB 0.0 0.0 1.0\nC 0.0 0.5 0.5\n\n\nEsta matriz indica la probabilidad de transicionar al siguiente estado, considerando un estado inicial. En este sentido, cada fila representa el estado inicial, con lo cual un usuario que comienza en el estado A tiene 50% de probabilidad de mantenerse en el estado A y 50% de probabilidad de transicionar al estado B.\nNotar que la probabilidad de que alguien que comience en A transicione a C es 0 en este caso. Esto es así dado que en los datos no se incluyó ninguna observación en donde la se pase de un estado A a C."
-  },
-  {
-    "objectID": "posts/markov_wages/markov_wages.html#transición-en-segmentos-de-salarios",
-    "href": "posts/markov_wages/markov_wages.html#transición-en-segmentos-de-salarios",
-    "title": "Transiciones en salarios de egresados universitarios",
-    "section": "6.2. Transición en segmentos de salarios",
-    "text": "6.2. Transición en segmentos de salarios\nPara poder realizar el análisis, se busca ajustar la cadena de markov a partir de datos de cada individuo.\n\n\nMostrar código\nsplit(df_markov %&gt;% head(6) %&gt;% pull(segmento),\n      df_markov %&gt;% head(6) %&gt;% pull(id))\n\n\n$`2`\n[1] sin_empleo_registrado sin_empleo_registrado sin_empleo_registrado\nLevels: sin_empleo_registrado salario_bajo salario_medio salario_alto\n\n$`53`\n[1] salario_bajo          salario_bajo          sin_empleo_registrado\nLevels: sin_empleo_registrado salario_bajo salario_medio salario_alto\n\n\nA partir de estos datos, se ajusta la cadena de markov. En este caso, utilizando el método MLE (maximum likelihood estimation o estimación de máxima verosimilitud).\n\n\nMostrar código\nmc &lt;- markovchainFit(data = split(df_markov$segmento, df_markov$id),\n                     method = 'mle' #  'bootstrap', 'laplacian'\n)\n\n\nSe muestra en forma prolija la matriz de transición entre estados:\n\n\nMostrar código\ndata.frame(mc$estimate@transitionMatrix) %&gt;%\n  select(all_of(levels(df_markov$segmento))) %&gt;%\n  rownames_to_column('estado_inicial') %&gt;%\n  mutate(estado_inicial = factor(estado_inicial,\n                                 levels = levels(df_markov$segmento))) %&gt;%\n  arrange(estado_inicial) %&gt;%\n  gt(rowname_col = 'estado_inicial') %&gt;%\n  fmt_number(2:5) %&gt;%\n  tab_header(title = 'Matriz de transición') %&gt;%\n  opt_align_table_header('left') \n\n\n\n\n\n\n\n\n\nMatriz de transición\n\n\n\nsin_empleo_registrado\nsalario_bajo\nsalario_medio\nsalario_alto\n\n\n\n\nsin_empleo_registrado\n0.85\n0.09\n0.04\n0.02\n\n\nsalario_bajo\n0.13\n0.68\n0.16\n0.03\n\n\nsalario_medio\n0.06\n0.12\n0.67\n0.15\n\n\nsalario_alto\n0.05\n0.02\n0.12\n0.81\n\n\n\n\n\n\n\n\nEs posible visualizar la matriz de transición en forma de grafo. Esta matriz es similar a la que se contruyó con {igraph} 📦. Sin embargo, esta matriz considera la transición en 1 paso (un año), estimada a partir de las transiciones 2019-2020 y 2020-2021 en conjunto, mientras que en la visualización inicial se había considerado la transición en 2 años, a partir de un origen (2019) y destino (2021).\n\n\nMostrar código\nmc$color &lt;-\n  ifelse(mc$estimate@states == 'sin_empleo_registrado',\n         \"red\",\n         \"lightgrey\")\n\nplot(\n  mc$estimate,\n  edge.curved = 0.3,\n  edge.arrow.size = 0.5,\n  vertex.size = 20,\n  vertex.color = mc$color,\n  vertex.label.dist = 4,\n  vertex.label.font = 2\n)"
-  },
-  {
-    "objectID": "posts/markov_wages/markov_wages.html#probabilidad-en-2-años",
-    "href": "posts/markov_wages/markov_wages.html#probabilidad-en-2-años",
-    "title": "Transiciones en salarios de egresados universitarios",
-    "section": "Probabilidad en 2 años",
-    "text": "Probabilidad en 2 años\n📝Suponiendo que un individuo parte de un segmento “salario_bajo” en Noviembre 2022, se busca estimar la probabilidad de transicionar al segmento de “salario_alto” en Noviembre 2024.\nUna posible alternativa es considerar la matriz de transición inicial y realizar el cálculo manual:\n\n\nMostrar código\n# Prob de mantenerse en salario bajo en t=1 y pasar a salario alto en t=2\nprob_1b = mc$estimate@transitionMatrix %&gt;% data.frame() %&gt;%\n  filter(row.names(.) == 'salario_bajo') %&gt;% pull(salario_bajo)\n\nprob_2a = mc$estimate@transitionMatrix %&gt;% data.frame() %&gt;%\n  filter(row.names(.) == 'salario_bajo') %&gt;% pull(salario_alto)\n\nprob_ba = prob_1b * prob_2a\n\n# Prob de pasar a salario medio en t=1 y pasar a salario alto en t=2\nprob_1m = mc$estimate@transitionMatrix %&gt;% data.frame() %&gt;%\n  filter(row.names(.) == 'salario_bajo') %&gt;% pull(salario_medio)\n\nprob_2a = mc$estimate@transitionMatrix %&gt;% data.frame() %&gt;%\n  filter(row.names(.) == 'salario_medio') %&gt;% pull(salario_alto)\n\nprob_ma = prob_1m * prob_2a\n\n# Prob de pasar a salario alto en t=1 y mantenerse en salario alto en t=2\nprob_1a = mc$estimate@transitionMatrix %&gt;% data.frame() %&gt;%\n  filter(row.names(.) == 'salario_bajo') %&gt;% pull(salario_alto)\n\nprob_2a = mc$estimate@transitionMatrix %&gt;% data.frame() %&gt;%\n  filter(row.names(.) == 'salario_alto') %&gt;% pull(salario_alto)\n\nprob_aa = prob_1a * prob_2a\n\n# Prob de pasar a sin empleo registrado en t=1 y pasar a salario alto en t=2\nprob_1s = mc$estimate@transitionMatrix %&gt;% data.frame() %&gt;%\n  filter(row.names(.) == 'salario_bajo') %&gt;% pull(sin_empleo_registrado)\n\nprob_2a = mc$estimate@transitionMatrix %&gt;% data.frame() %&gt;%\n  filter(row.names(.) == 'sin_empleo_registrado') %&gt;% pull(salario_alto)\n\nprob_sa = prob_1s * prob_2a\n\nround((prob_ba + prob_ma + prob_aa + prob_sa), 2)\n\n\n[1] 0.07\n\n\nEsto es muy tedioso. Una forma más simple es utilizar la matriz de transición al cuadrado (2 años). Esto se denomina probabilidad de transición de n pasos. Notar que en ambos casos se obtiene el mismo resultado.\n\n\nMostrar código\nn = 2 \nmc_2y &lt;- mc$estimate ^ n\n\n\n\n\nMostrar código\ndata.frame(mc_2y@transitionMatrix) %&gt;%\n  select(all_of(levels(df_markov$segmento))) %&gt;%\n  rownames_to_column('estado_inicial') %&gt;%\n  mutate(estado_inicial = factor(estado_inicial,\n                                 levels = levels(df_markov$segmento))) %&gt;%\n  arrange(estado_inicial) %&gt;%\n  gt(rowname_col = 'estado_inicial') %&gt;%\n  fmt_number(2:5) %&gt;%\n  tab_style(\n    style = cell_fill(color = \"grey\"),\n    locations = cells_body(columns = salario_alto,\n                           rows = 2)\n  )\n\n\n\n\n\n\n\n\n\n\nsin_empleo_registrado\nsalario_bajo\nsalario_medio\nsalario_alto\n\n\n\n\nsin_empleo_registrado\n0.75\n0.14\n0.07\n0.04\n\n\nsalario_bajo\n0.22\n0.49\n0.22\n0.07\n\n\nsalario_medio\n0.11\n0.17\n0.49\n0.23\n\n\nsalario_alto\n0.09\n0.05\n0.18\n0.68\n\n\n\n\n\n\n\n\n⚠️ Este cálculo supone que la probabilidad de transición depende solo del estado actual (propiedad de Markov) y que se mantiene constante en el tiempo. En los datos, la proporción observada de individuos que pasaron de salario bajo en 2019 a salario alto en 2021 fue de 5% (ver el primer grafo), menor al 7% estimado por el modelo. Esto sugiere que la historia salarial previa también influye: quienes recién alcanzan un salario alto tienen menos probabilidad de mantenerlo que quienes ya lo tenían."
-  },
-  {
-    "objectID": "posts/markov_wages/markov_wages.html#contacto",
-    "href": "posts/markov_wages/markov_wages.html#contacto",
-    "title": "Transiciones en salarios de egresados universitarios",
-    "section": "Contacto ✉",
-    "text": "Contacto ✉\nKarina Bartolome, Linkedin, Twitter, Github, Blogpost"
-  },
-  {
-    "objectID": "posts/markov_wages/markov_wages.html#footnotes",
-    "href": "posts/markov_wages/markov_wages.html#footnotes",
-    "title": "Transiciones en salarios de egresados universitarios",
-    "section": "Notas",
-    "text": "Notas\n\n\nSpedicato (2017)↩︎\nCsardi y Nepusz (2006)↩︎"
+    "objectID": "posts/tidypandas/tidypandas.html#contactos",
+    "href": "posts/tidypandas/tidypandas.html#contactos",
+    "title": "Tidypandas",
+    "section": "Contactos ✉",
+    "text": "Contactos ✉\nKarina Bartolome, Linkedin, Twitter, Github, Blogpost.\nRafael Zambrano, Linkedin, Twitter, Github, Blogpost."
   },
   {
     "objectID": "posts/table_subway/table_subway.html",

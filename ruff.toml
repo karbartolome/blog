@@ -1,0 +1,10 @@
+# Permite que `ruff format` procese los bloques {python} de los .qmd.
+# `ruff check` no los analiza: para eso está lint_qmd.sh.
+extension = { qmd = "markdown" }
+
+[lint]
+extend-select = ["I"] # ordenar imports
+ignore = [
+    "E402", # imports a mitad del post
+    "B018", # expresiones sueltas para mostrar un resultado
+]

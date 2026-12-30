@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Overview
 
-Personal data science blog: a Quarto website with posts in R (knitr) and Python (Jupyter), written in Spanish. It is being migrated from an older R Markdown/Distill blog (karbartolome-blog.netlify.app). There is no test suite, linter, CI workflow, or R/Python dependency lockfile; rendering is the validation step.
+Personal data science blog: a Quarto website with posts in R (knitr) and Python (Jupyter), written in Spanish. It is being migrated from an older R Markdown/Distill blog (karbartolome-blog.netlify.app). There is no test suite, CI workflow, or R/Python dependency lockfile; rendering is the validation step. Python chunks can be formatted and linted with Ruff (see below).
 
 ## Commands
 
@@ -16,6 +16,18 @@ quarto render posts/markov_wages/markov_wages.qmd --no-execute # check YAML/mark
 ```
 
 `--no-execute` still writes to `docs/`, producing a page without fresh outputs. Do not commit that result.
+
+## Formatting and linting Python posts
+
+```bash
+uvx ruff format posts/<slug>/<slug>.qmd   # formats the {python} chunks in place
+./lint_qmd.sh posts/<slug>/<slug>.qmd     # lints the {python} chunks (report only, no autofix)
+```
+
+- Do not run `ruff check` directly on a `.qmd`: it reports "All checks passed!" without analyzing the chunks. `lint_qmd.sh` extracts them and keeps the `.qmd` line numbers.
+- `ruff.toml` maps `.qmd` to Markdown and holds the lint rules. `ruff format` skips chunks containing magics such as `%load_ext`.
+- In posts that use `reticulate` (`networks_trade`), F821 on `r` is a false positive.
+- Existing posts have not been reformatted. Pass explicit paths, since `ruff format` with no path rewrites every post.
 
 ## Rendering and publishing
 
