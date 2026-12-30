@@ -21,10 +21,7 @@ format:
     html-table-processing: none
 bibliography: bib.bib
 draft: false
-categories:
-  - Python
-  - Scikit-Learn
-  - Machine Learning
+categories: [python, scikit-learn, machine learning, pipelines]
 jupyter: 
   kernelspec:
     name: "ds_model_1_0"

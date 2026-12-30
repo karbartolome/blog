@@ -15,7 +15,7 @@ twitter:
   site: "@karbartolome"
   creator: "Karina Bartolomé"
 bibliography: bib.bib
-categories: [tables, gt, viz, r, transportation, subway, argentina]
+categories: [r, visualization, tables, transportation, argentina]
 #nocite: |
 #  @*
 draft: false

@@ -13,9 +13,7 @@ twitter:
 bibliography: bibliography.bib
 reference-section-title: "Referencias"
 draft: false
-categories:
-  - R
-  - Stats
+categories: [r, statistics, classification]
 format:
   html:
     toc: true

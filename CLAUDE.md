@@ -47,4 +47,5 @@ quarto render posts/markov_wages/markov_wages.qmd --no-execute # check YAML/mark
 
 - Slugs are short English `method_data` names (e.g. `markov_wages`), used for both the folder and the file. Prose and titles stay in Spanish.
 - Use `#|` chunk options, with a unique, descriptive kebab-case `label` on every R chunk.
+- `categories` are lowercase English, language first (`r`, `python`). Reuse existing tags before adding one, e.g. `visualization` (not `viz`/`plot`), `statistics` (not `stats`), `clustering` (not `cluster`). After changing them on a frozen post, update the YAML copy inside its `_freeze/` JSON too.
 - To convert an `.Rmd` post, use the `convert-rmd2qmd` skill in `.claude/skills/`, which has the full conventions and checklist.

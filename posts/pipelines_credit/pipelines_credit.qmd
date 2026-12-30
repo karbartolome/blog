@@ -17,12 +17,7 @@ format:
     code-summary: "Mostrar código"
 bibliography: bib.bib
 draft: true
-categories:
-  - Python
-  - Scikit-Learn
-  - Preprocessing
-  - Pipelines
-  - Classification
+categories: [python, scikit-learn, machine learning, pipelines, preprocessing, classification]
 jupyter: 
   kernelspec:
     name: "ds_model_1_0"

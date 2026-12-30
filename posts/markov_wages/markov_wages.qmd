@@ -18,7 +18,7 @@ format:
     code-fold: true
     code-summary: "Mostrar código"
 bibliography: bib.bib
-categories: [markov, probability, r, wages, argentina]
+categories: [r, statistics, markov, wages, argentina]
 #nocite: |
 #  @*
 draft: false

@@ -20,7 +20,7 @@ bibliography: referencias.bib
 nocite: |
   @*
 draft: false
-categories: [pca, clustering, statistics, r, poverty, argentina]
+categories: [r, statistics, pca, clustering, poverty, argentina]
 ---
 
 ```{r}
