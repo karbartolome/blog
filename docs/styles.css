@@ -322,3 +322,38 @@ code:not(pre code) {
 		overflow-x: auto;
 	}
 }
+
+/* Collapsed navbar: keep the search box in the flow so it doesn't cover the title */
+@media (max-width: 991.98px) {
+	.navbar .navbar-brand-container {
+		margin-left: 0.75rem !important;
+		margin-right: auto !important;
+	}
+
+	#quarto-search {
+		left: auto;
+		margin-left: 0.75rem;
+		position: relative;
+		top: auto;
+		transform: none;
+	}
+
+	.blog-search-results {
+		left: auto;
+		right: 0;
+	}
+}
+
+/* Wide charts: scroll sideways on phones instead of shrinking until unreadable */
+@media (max-width: 767px) {
+	.cell-output-display :is(p, div):has(> img.figure-img:is([width="864"], [width="960"], [width="1152"], [width="1440"])) {
+		max-width: 100%;
+		min-width: 0;
+		overflow-x: auto;
+	}
+
+	.cell-output-display img.figure-img:is([width="864"], [width="960"], [width="1152"], [width="1440"]) {
+		max-width: none;
+		width: 640px;
+	}
+}

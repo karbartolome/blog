@@ -63,6 +63,8 @@ library(marginaleffects)
 ggplot2::theme_set(theme_bw())
 color_1 = '#cc5058'
 color_2 = '#6250cc'
+# Columnas a mostrar en las tablas de efectos marginales
+cols_efectos <- c('term', 'contrast', 'estimate', 'std.error', 'p.value', 'conf.low', 'conf.high')
 ```
 
 # 2. Datos
@@ -498,7 +500,7 @@ efectos_marginales <- reg_log %>% slopes(newdata = data.frame(fare = c(valor_x))
 ```{r}
 #| label: display-point-marginal-effect
 #| code-fold: true
-efectos_marginales %>% gt() %>% tab_header(title='Efectos marginales') %>%
+efectos_marginales %>% select(any_of(cols_efectos)) %>% gt() %>% tab_header(title='Efectos marginales') %>%
   fmt_number(where(is.numeric), decimals=4)
 ```
 
@@ -563,6 +565,7 @@ efectos_marginales <- reg_log %>% slopes(newdata = 'mean',
 #| label: display-average-marginal-effect
 #| code-fold: true
 efectos_marginales %>%
+  select(any_of(cols_efectos)) %>%
   gt() %>%
   tab_header(title='Efectos marginales') %>%
   fmt_number(where(is.numeric), decimals=4)
@@ -651,7 +654,7 @@ apm <- predictions(reg_log_multivariada, newdata = "mean")
 #| label: display-multivariate-prediction-at-means
 #| code-fold: true
 #| column: page
-apm %>% gt() %>% tab_header(title='Predicción en la media') %>%
+apm %>% select(-any_of(c('rowid', 'p.value', 's.value', 'df'))) %>% gt() %>% tab_header(title='Predicción en la media') %>%
   fmt_number(where(is.numeric), decimals=2)
 ```
 
@@ -675,7 +678,7 @@ efectos_marginales <- reg_log_multivariada %>% slopes(newdata = 'mean',
 #| label: display-multivariate-marginal-effects-at-means
 #| column: page
 #| code-fold: true
-efectos_marginales %>% gt() %>% tab_header(title = 'Efectos marginales') %>%
+efectos_marginales %>% select(any_of(cols_efectos)) %>% gt() %>% tab_header(title = 'Efectos marginales') %>%
   fmt_number(where(is.numeric), decimals = 2)
 ```
 
@@ -699,21 +702,20 @@ efectos_marginales <- reg_log_multivariada %>% slopes(newdata = df_mean,
 ::: panel
 ### Efecto marginal promedio {.panel-name}
 
-El promedio del efecto marginal de cada variable para cada observación del df:
+Se calcula el efecto marginal de cada variable para cada observación de entrenamiento (con los datos preprocesados) y se promedian los resultados:
 
 ```{r}
 #| label: calculate-average-multivariate-marginal-effects
 #| code-fold: false
-efectos_marginales <- reg_log_multivariada %>% slopes(newdata = training(splits),
-  conf_level = 0.95, slope = 'dydx')
+efectos_marginales <- reg_log_multivariada %>% avg_slopes(conf_level = 0.95, slope = 'dydx')
 ```
 
 ```{r}
 #| label: display-average-multivariate-marginal-effects
 #| column: page
 #| code-fold: true
-efectos_marginales %>% gt() %>% tab_header(title = 'Efectos marginales') %>%
-  fmt_number(where(is.numeric), decimals = 2)
+efectos_marginales %>% select(any_of(cols_efectos)) %>% gt() %>% tab_header(title = 'Efectos marginales promedio') %>%
+  fmt_number(where(is.numeric), decimals = 3)
 ```
 :::
 
@@ -726,7 +728,7 @@ En este caso, se estiman los efectos marginales para una observación aleatoria.
 #| label: sample-observation-for-marginal-effects
 set.seed(42)
 sample_data = training(splits) %>% sample_n(1)
-sample_data %>% gt()
+sample_data %>% select(-name, -ticket, -cabin) %>% gt()
 ```
 
 ```{r}
@@ -740,7 +742,7 @@ efectos_marginales <- reg_log_multivariada %>% slopes(newdata = sample_data,
 #| label: display-point-multivariate-marginal-effects
 #| code-fold: true
 #| column: page
-efectos_marginales %>% gt() %>% tab_header(title = 'Efectos marginales en un punto') %>%
+efectos_marginales %>% select(any_of(cols_efectos)) %>% gt() %>% tab_header(title = 'Efectos marginales en un punto') %>%
   fmt_number(where(is.numeric), decimals = 2)
 ```
 
