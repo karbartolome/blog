@@ -388,7 +388,16 @@ prob_2a = mc$estimate@transitionMatrix %>% data.frame() %>%
 
 prob_aa = prob_1a * prob_2a
 
-round((prob_ba + prob_ma + prob_aa), 2)
+# Prob de pasar a sin empleo registrado en t=1 y pasar a salario alto en t=2
+prob_1s = mc$estimate@transitionMatrix %>% data.frame() %>%
+  filter(row.names(.) == 'salario_bajo') %>% pull(sin_empleo_registrado)
+
+prob_2a = mc$estimate@transitionMatrix %>% data.frame() %>%
+  filter(row.names(.) == 'sin_empleo_registrado') %>% pull(salario_alto)
+
+prob_sa = prob_1s * prob_2a
+
+round((prob_ba + prob_ma + prob_aa + prob_sa), 2)
 ```
 
 Esto es muy tedioso. Una forma más simple es utilizar la matriz de transición al cuadrado (2 años). Esto se denomina **probabilidad de transición de n pasos**. Notar que en ambos casos se obtiene el mismo resultado.
