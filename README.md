@@ -28,7 +28,7 @@ a Quarto, con correcciones y sin depender de `distill`.
 | 2021-03-25 | Automagic Tabs in Distill/Rmarkdown files and time series analysis | `AutomagicTabs` | | ❌ |
 | 2021-03-17 | Múltiples modelos sobre múltiples series de tiempo: Un enfoque Tidy | `seriestemporales` | | ❌ |
 | 2021-01-20 | Utilización de Eco Bicis en CABA | `CalendarPlots` | | ❌ |
-| 2021-01-20 | Redes en el comercio internacional | `RedesComerciales` | | ❌ |
+| 2021-01-20 | Redes en el comercio internacional | `RedesComerciales` | [`networks_trade`](posts/networks_trade/) | ✅ |
 
 ### Borradores no publicados
 

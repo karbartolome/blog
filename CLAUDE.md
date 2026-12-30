@@ -21,15 +21,16 @@ quarto render posts/markov_wages/markov_wages.qmd --no-execute # check YAML/mark
 
 - `docs/` is the rendered site (`output-dir`) and is committed for GitHub Pages. Never hand-edit it: change the source and re-render.
 - `_freeze/` stores execution results and is also committed. `posts/_metadata.yml` sets `freeze: true`, so a full `quarto render` does **not** pick up code changes in an already frozen post. Render that post individually, then commit its `.qmd`, `_freeze/` and `docs/` changes together.
-- A post with no `_freeze/` entry is executed during a full render, so its environment and data must be available. `pipelines_housing` currently has neither a freeze entry nor a rendered page.
-- `_freeze/` and `docs/posts/` contain leftovers from renamed posts (e.g. `subte_tabla`, `scikit-pipelines`) with no matching source in `posts/`.
+- A post with no `_freeze/` entry is executed during a full render, so its environment and data must be available. `pipelines_housing` takes about 25 minutes to execute.
+- When renaming a published post, add the old URL to `aliases` in its front matter so Quarto generates a redirect, and delete the old `docs/` and `_freeze/` folders.
 
 ## Execution environment
 
-- Python posts name the Jupyter kernel `ds_model_1_0` in their front matter; it must be installed locally.
+- Python posts name the Jupyter kernel `ds_model_1_0` in their front matter; it must be installed locally. `networks_trade` instead mixes R and Python through `reticulate`, which provisions its Python packages with `py_require()`.
 - `.gitignore` excludes `*.csv`, `*.rds` and `.env`, so some post inputs exist only on the author's machine:
   - `cluster_spotify`: `df.rds`
   - `markov_wages`: `01_data/df_clean.csv` (rebuilt by the post's `eval: false` chunk)
+  - `networks_trade`: `data/df.csv`
   - `pipelines_housing`: `data/train.csv` and `data/test.csv`
 - Other posts download their data at render time and need network access.
 - `cluster_spotify` reads `SPOTIFY_CLIENT_ID` and `SPOTIFY_CLIENT_SECRET` from the root `.env`; the chunks that call the API are `eval: false`.

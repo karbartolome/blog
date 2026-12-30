@@ -1,0 +1,291 @@
+---
+title: "Redes en el comercio internacional"
+description: |
+  Aplicación de la teoría de redes a las relaciones comerciales entre países. Este post busca describir un dashboard de redes comerciales que cree y, al mismo tiempo, probar el funcionamiento de python en Rstudio.
+author:
+  - first_name: "Karina"
+    last_name: "Bartolomé"
+date: "2021-01-20"
+image: preview.jpeg
+twitter:
+  site: "@karbartolome"
+  creator: "Karina Bartolomé"
+format:
+  html:
+    toc: true
+    toc-depth: 5
+    code-fold: true
+    code-summary: "Mostrar código"
+bibliography: bib.bib
+categories: [networks, trade, viz, r, python]
+draft: false
+---
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(echo = TRUE,
+                      warning = FALSE,
+                      message = FALSE)
+options(scipen = 999)
+library(reticulate)
+py_require(c("pandas", "numpy", "pyvis"))
+```
+
+# Introducción
+
+Este post indica cómo se generaron los grafos del dashboard 🚢 [Redes comerciales](https://redescomerciales.herokuapp.com/){.uri}. Por otro lado, se busca generar un informe en donde variables de entorno interactuan entre lenguajes (R y Python) desde el IDE Rstudio.
+
+# 📚 Librerías
+
+-   Librerías de R
+
+```{r}
+#| label: load-r-libraries
+#| code-fold: false
+library(dplyr)
+library(gt)
+library(ggplot2)
+library(plotly)
+```
+
+-   Librerías de python
+
+```{python}
+#| label: load-python-libraries
+#| code-fold: false
+import pandas as pd
+from math import log, floor
+import numpy as np
+from pyvis.network import Network
+```
+
+# 📊 Datos
+
+Los datos fueron obtenidos de tradestatistics[^1], un paquete que permite acceder a [api.tradestatistics.io](https://api.tradestatistics.io) de forma sencilla. Se realiza la lectura del dataframe con R, para utilizar el paquete **gt** para visualizar las tablas.
+
+[^1]: [tradestatistic package on CRAN](https://cran.r-project.org/web/packages/tradestatistics/index.html)
+
+```{r}
+#| label: read-trade-data
+df <- read.csv('data/df.csv')
+df %>% 
+  filter(reporter=='Argentina') %>% 
+  head() %>% 
+  gt() %>% 
+  tab_header('Datos de comercio exterior, 2018')
+```
+
+Por secciones se puede ver que el mayor valor de exportaciones se da en **Machines** ⚙️
+
+```{r}
+#| label: plot-exports-by-section
+(df %>% 
+  group_by(section) %>% 
+  summarise(exports = sum(export_value_usd)/1000000) %>% 
+  ggplot(aes(x=reorder(section, exports), y=exports, fill=exports))+
+  geom_col()+
+  coord_flip()+
+  theme_minimal()+
+  scale_fill_gradient(low='#E36BF4',high='#5F96ED',)+
+  labs(x='', y='Exportaciones (millones de dólares)', 
+       title='Valor de las exportaciones por sección')+
+   theme(legend.position='none')
+ ) %>% 
+  ggplotly() %>% 
+  layout(
+      xaxis = list(fixedrange = TRUE, showgrid = T), 
+      yaxis = list(fixedrange = TRUE, showgrid = F)
+    ) %>% 
+  hide_legend()
+```
+
+Se utilizará una función definida como **human_format** para darle formato a los números de valores de exportaciones.
+
+```{python}
+#| label: define-human-format
+def human_format(number):
+    if number!=0:
+        units = ['', 'K', 'M', 'G', 'T', 'P']
+        k = 1000.0
+        magnitude = int(floor(log(number, k)))
+        return '%.1f%s' % (number / k**magnitude, units[magnitude])
+    else:
+        return 0
+```
+
+# ⚡Redes comerciales
+
+Utilizando python se obtiene una lista de las secciones (valores únicos). Notar que el df había sido importado con código R, y para llamarlo se utiliza r.df.
+
+```{python}
+#| label: list-sections
+sections = list(pd.DataFrame({
+  'section': r.df['section'].unique()}).sort_values('section').section)
+```
+
+Se filtra el df por un sector específico para generar la red de comercio de este sector.
+
+```{python}
+#| label: filter-machines-section
+dffilt = r.df[r.df.section=='Machines'].copy()
+```
+
+Se generan los vértices de los grafos:
+
+```{python}
+#| label: build-vertices
+vertices= (dffilt
+  .groupby(['reporter','continent_reporter'], as_index=False)
+  .export_value_usd
+  .sum()
+  .copy()
+  )
+vertices.columns = ['pais','continente','export_value_usd']
+```
+
+Se visualizan estos datos (generados con python) mediante código en R con **gt.** En este caso, para utilizar el pandas dataframe vertices con R se utiliza py\$vertices.
+
+```{r}
+#| label: display-vertices
+py$vertices %>% head() %>% gt() %>% 
+  tab_header('Vertices')
+```
+
+Se generan los vértices faltantes (a pesar de no haber exportado es necesario definirlos para que luego tomen el color del continente al que pertenecen).
+
+```{python}
+#| label: add-missing-vertices
+vertices2=dffilt.loc[~dffilt.partner.isin(vertices.pais.unique()),
+                     ['partner','continent_partner']]
+vertices2['export_value_usd']=0
+vertices2.columns = ['pais','continente','export_value_usd']
+vertices = pd.concat([vertices,vertices2],axis=0)
+```
+
+Se asignan colores por continente:
+
+```{python}
+#| label: assign-continent-colors
+vertices['color'] = np.select([vertices.continente == 'Asia', 
+                               vertices.continente == 'Africa', 
+                               vertices.continente == 'Americas',
+                               vertices.continente == 'Europe',
+                               vertices.continente == 'Oceania'],
+                               ['#FB8455','#E36BF4','#62D5F0','#5F96ED','#18AE95'],
+                               default='other')
+```
+
+Se utiliza la función **human_format** para mejorar el formato de las exportaciones.
+
+```{python}
+#| label: format-export-labels
+vertices['label']=[human_format(i) for i in vertices.export_value_usd]
+```
+
+Se filtra por una cantidad menor de datos para que la visualización renderize más rápido:
+
+```{python}
+#| label: filter-main-flows
+dffilt = (dffilt
+  .sort_values('export_value_usd',ascending=False)
+  .head(200)
+  .reset_index(drop=True)
+  .copy()
+  )
+```
+
+**Layout de los grafos:**
+
+```{python}
+#| label: configure-network
+network = Network(
+  bgcolor="white",
+  font_color="black",
+  notebook=False,
+  directed=True, 
+  cdn_resources="remote",
+  height="750px", 
+  width="100%"
+  )
+network.set_options("""
+var options = {
+  "nodes": {
+    "borderWidth": 0,
+    "borderWidthSelected": 4,
+    "fixed": {
+      "x": false,
+      "y": false
+    },
+    "font": {
+      "size": 13,
+      "strokeWidth": 3
+      
+    },
+    "shape": "dot"
+  },
+  "edges": {
+       "color": {"inherit": true},
+       "smooth": {"type": "horizontal", 
+                  "type": "continuous",
+                  "forceDirection": "none", 
+                  "roundness": 0},
+       "arrows": {"to": {"enabled": true}},
+       "arrowStrikethrough": false,
+       "selectionWidth": 7
+  },
+  "interaction": {
+    "dragNodes": true,
+    "hideEdgesOnDrag": false
+  },
+  "physics": {
+       "enabled": true,
+       "barnesHut": {"gravitationalConstant": -40000, "springLength": 100,
+                     "springConstant": 0.01},
+       "minVelocity": 0.75,
+       "maxVelocity": 50
+ }
+}
+""")  
+```
+
+En este momento se asignan los datos a la red (network) generada anteriormente.
+
+```{python}
+#| label: add-network-data
+edge_data = zip(dffilt['reporter'], dffilt['partner'], dffilt['export_value_usd'])
+for e in edge_data:
+    src = e[0]
+    dst = e[1]
+    w = e[2]
+    network.add_node(src, src, title=src)
+    network.add_node(dst, dst, title=dst)
+    network.add_edge(src, dst, value=w)
+for node in network.nodes:
+    if node['id'] in list(vertices['pais']):
+        node['value']=int(vertices.loc[vertices.pais==node['id'],'export_value_usd'].values[0])
+        node['title']=node['title']+"<br>Export: "+str(vertices.loc[vertices.pais==node['id'],'label'].values[0])
+        node['color']=str(vertices.loc[vertices.pais==node['id'],'color'].values[0])
+```
+
+El grafo se almacena como html:
+
+```{python}
+#| label: export-network-html
+grafo_html = network.generate_html()
+```
+
+La siguiente visualización es una de las visualizaciones incluidas en [Redes comerciales](https://redescomerciales.herokuapp.com/){.uri}. En este caso, para **Machines**, la sección con mayor valor de exportaciones en USD en 2018.
+
+```{r}
+#| label: display-network
+#| echo: false
+#| column: page
+htmltools::tags$iframe(
+  srcdoc = py$grafo_html,
+  title = "Red de exportaciones de la sección Machines, 2018",
+  width = "100%",
+  height = "800",
+  style = "border: none;"
+)
+```
