@@ -8,7 +8,10 @@
       "/posts/pipelines_housing/pipelines_housing.html",
       "/posts/table_subway/table_subway.html",
       "/posts/multivariate_poverty/multivariate_poverty.html",
+      "/posts/ggplot_layers/ggplot_layers.html",
       "/posts/tidypandas/tidypandas.html",
+      "/posts/tabs_timeseries/tabs_timeseries.html",
+      "/posts/calendar_bikes/calendar_bikes.html",
       "/posts/networks_trade/networks_trade.html"
     ]
   }
