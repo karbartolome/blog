@@ -5,6 +5,7 @@ project:
     - "*"
     - "!CLAUDE.md"
     - "!notebooks/**"
+  post-render: clean_site_libs.ts
 
 website:
   title: "blog"
