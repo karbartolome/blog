@@ -42,6 +42,7 @@ uvx ruff format posts/<slug>/<slug>.qmd   # formats the {python} chunks in place
 - `.gitignore` excludes `*.csv`, `*.rds` and `.env`, so some post inputs exist only on the author's machine:
   - `cluster_spotify`: `df.rds`
   - `markov_wages`: `01_data/df_clean.csv` (rebuilt by the post's `eval: false` chunk)
+  - `models_timeseries`: `models/*.rds` (rebuilt automatically: missing models are refit and saved on render, about 3 minutes; delete a file after changing that model's code, or the old fit is reused)
   - `networks_trade`: `data/df.csv`
   - `pipelines_housing`: `data/train.csv` and `data/test.csv`
 - Other posts download their data at render time and need network access.
@@ -60,4 +61,5 @@ uvx ruff format posts/<slug>/<slug>.qmd   # formats the {python} chunks in place
 - Slugs are short English `method_data` names (e.g. `markov_wages`), used for both the folder and the file. Prose and titles stay in Spanish.
 - Use `#|` chunk options, with a unique, descriptive kebab-case `label` on every R chunk.
 - `categories` are lowercase English, language first (`r`, `python`). Reuse existing tags before adding one, e.g. `visualization` (not `viz`/`plot`), `statistics` (not `stats`), `clustering` (not `cluster`). After changing them on a frozen post, update the YAML copy inside its `_freeze/` JSON too.
+- Never link to the author's old blog, `karbartolome-blog.netlify.app` (including its subpages). Always replace it with `https://karbartolome.github.io/blog/`. For a link to a specific old post, use its new URL if it has been migrated; otherwise keep the title as plain text. Keep links to `karbartolome.netlify.app` (the author's visualization site, still active) and to other people's Netlify sites, such as Rafael Zambrano's.
 - To convert an `.Rmd` post, use the `convert-rmd2qmd` skill in `.claude/skills/`, which has the full conventions and checklist.

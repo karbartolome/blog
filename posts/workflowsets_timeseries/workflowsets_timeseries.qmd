@@ -1,0 +1,781 @@
+---
+title: "Workflowsets in Time Series"
+description: |
+  This article shows the application of Workflowsets to time series analysis, through the package sknifedatar. It is an extension of the Modeltime ecosystem. The presented use case corresponds to USgas package data: US monthly natural gas consumption by residential consumers by state and aggregate level between 1989 and 2020.
+author:
+  - name: "Karina Bartolomé"
+  - name: "Rafael Zambrano"
+date: "2021-04-25"
+lang: en
+image: preview.png
+twitter:
+  site: '\@karbartolome'
+  creator: "Karina Bartolomé & Rafael Zambrano"
+format:
+  html:
+    toc: true
+    toc-depth: 5
+    toc-title: "Table of contents"
+    code-fold: true
+    code-summary: "Show code"
+bibliography: bib.bib
+draft: false
+categories: [r, time series, machine learning]
+---
+
+```{r}
+#| label: setup
+#| include: false
+# The saved .rds models were fitted in 2021. To render this post use xgboost 1.7.x
+# (newer versions cannot read them) and sknifedatar 0.1.2 from the CRAN archive.
+knitr::opts_chunk$set(echo = TRUE, 
+                      eval = TRUE,
+                      warning = FALSE, 
+                      message = FALSE)
+# Hide the notice xgboost prints for each model saved with an older version
+xgboost::xgb.set.config(verbosity = 0)
+```
+
+```{r}
+#| label: define-automagic-tabs
+#| include: false
+automagic_tabs <- function(input_data , panel_name, .output, .layout = NULL, ...){
+
+  #Capture extra arguments
+  list_arguments <- list(...)
+  .arguments <- names(list_arguments)
+  .inputs <- list_arguments %>% unlist() %>% unname()
+  parse_extra_argumnets <- NULL
+  if(!is.null(.arguments)) parse_extra_argumnets <- purrr::map2(.arguments,.inputs, ~paste(.x,.y, sep = " = ")
+  ) %>% unlist() %>% paste(collapse=" , ")
+
+  #Capture name of data
+  data_name <- match.call()
+  data_name <- as.list(data_name[-1])$input_data %>% as.character()
+
+  #Layaout page
+  if(is.null(.layout)) .layout <- "l-body"
+  if(!.layout %in% c("l-body","l-body-outset","l-page","l-screen")) stop('the specified layout does not match those available. c("l-body","l-body-outset","l-page","l-screen")')
+  layaout_code <- paste0("::: {.",.layout,"}\n::: {.panelset}\n")
+
+  #knit code
+  knit_code <- NULL
+  for (i in 1:nrow(input_data)) {
+    #Unique label for each chunk
+    chunk_label <- paste("tab", gsub("[^A-Za-z0-9]+", "-", data_name), gsub("[^A-Za-z0-9]+", "-", .output), i, sep = "-") %>% tolower()
+
+    knit_code_individual <- paste0("::: {.panel}\n### `r ", data_name,"$",panel_name,"[[",i,
+                                   "]]` {.panel-name}\n\n```{r ", chunk_label,
+                                   ", echo=FALSE",
+                                   if (!is.null(parse_extra_argumnets)) paste0(", ", parse_extra_argumnets),
+                                   "}\n",data_name,"$",.output,"[[",i,
+                                   "]]\n```\n:::\n")
+
+    knit_code <- c(knit_code, knit_code_individual)
+
+  }
+
+  #layout code + knit code + close ::: :::
+  knit_code <- c(layaout_code,knit_code,"\n:::\n:::")
+
+  #knirt code
+  paste(knitr::knit(text = knit_code), collapse = '\n')
+
+}
+```
+
+```{r}
+#| label: define-restore-step-lag
+#| include: false
+# Recipes saved in 2021 lack this step_lag() field. Without it, current recipes 
+# versions drop the outcome, which breaks the lag models' forecasts and intervals
+restore_step_lag <- function(model) {
+  model$pre$actions$recipe$recipe$steps <- purrr::map(
+    model$pre$actions$recipe$recipe$steps, function(step) {
+      if (inherits(step, "step_lag")) step$keep_original_cols <- TRUE
+      step
+    })
+  model
+}
+```
+
+
+# Sets of models
+
+[**Workflowsets**]{.ul}[^1] 📦 is a recent [**tidymodels**]{.ul}[^2] 📦 package that allows to create and easily fit combinations of preprocessors (e.g., formula, recipe, etc) and model specifications.
+
+[^1]: @workflowsets
+
+[^2]: @tidymodels
+
+Using this tidy approach **we've developed an adaptation that allows us to extend the use of workflowsets to the analysis of time series.** The connection is made through the [**sknifedatar**]{.ul}[^3] 📦 package (that serves primarily as an extension to the modeltime framework), which allows linking the **modeltime**[^4] ecosystem with workflowsets.
+
+[^3]: @sknifedatar
+
+[^4]: @modeltime
+
+At a general level, this is the modeling scheme:
+
+```{r}
+#| label: modeling-scheme
+#| echo: false
+#| fig-align: center
+knitr::include_graphics('framework_multiple.png')
+```
+
+This article includes a new [**sknifedatar**]{.ul} functionality. [**The fitting of a Workflowset on multiple time series**]{.ul} 🤩 (individual series, not panel), with an approach similar to that of our previous publication, [Multiple Models Over Multiple Time Series: A Tidy Approach](../models_timeseries/models_timeseries.qmd).
+
+# Libraries 📚
+
+The necessary libraries are imported.
+
+For data manipulation we used the [**tidyverse**]{.ul}[^5] 📦 ecosystem.
+
+[^5]: @tidyverse
+
+```{r}
+#| label: load-libraries
+#| code-fold: false
+library(tidymodels)
+library(tidyverse)
+library(workflowsets)
+library(modeltime)
+library(timetk)
+library(recipes)
+library(gt)
+library(lubridate)
+library(sknifedatar)
+```
+
+# Data 💾
+
+For this example, time series data from the **US monthly natural gas consumption by residential consumers by state and aggregate level between 1989 and 2020** is used. This data is available in the [**USgas**]{.ul}[^6] package 📦.
+
+[^6]: @USgas
+
+```{r}
+#| label: load-data
+#| code-fold: false
+data_states <-  USgas::us_residential %>% rename(value=y) %>% 
+  filter(date <='2020-09-01')
+```
+
+🔹 The dataset includes data for the following states:
+
+```{r}
+#| label: list-states
+#| echo: false
+pander::pander(data_states %>% pull(state) %>% unique())
+```
+
+We've decided to select **Nevada, Maine, Hawaii and West Virgini**a, since gas consumption has not been as homogeneous among them, this allows us to better understand the use case of time series adjustment of models.
+
+👉 In this article we will focus on one of these series. In the next section we will focus on the rest of them.
+
+```{r}
+#| label: plot-selected-states
+#| code-fold: false
+#| column: page
+data_states <- data_states %>% 
+  filter(state %in%  c('Nevada','Hawaii','West Virginia','Maine'))
+
+data_states %>% 
+  group_by(state) %>%
+  plot_time_series(.date_var = date, 
+                   .value=value, 
+                   .facet_ncol = 2, 
+                   .line_size = 0.2, 
+                   .interactive = FALSE
+  )
+```
+
+# Multiple models and preprocessors one time series 📊
+
+In this first case, **a set of models and preprocessors are fitted to an individual series**.
+
+## Selecting data for [Hawaii]{.ul} 🏖️
+
+```{r}
+#| label: select-hawaii
+#| code-fold: false
+data <- data_states %>%
+  filter(state=='Hawaii') %>%
+  select(-state)
+```
+
+The first 5 rows are displayed. Notice that it's a **monthly series.**
+
+```{r}
+#| label: hawaii-first-rows
+data %>% head(5) %>% gt() %>%
+  tab_header(
+    title = 'US monthly consumption of natural gas by residential consumers 
+             by state and aggregate level between 1989 and 2020',
+    subtitle='Units: Million Cubic Feet'
+  )
+```
+
+The **time series partition** ➗ on train and test is shown below:
+
+```{r}
+#| label: plot-train-test-split
+#| code-fold: false
+initial_time_split(data = data, prop = 0.8) %>%
+  tk_time_series_cv_plan() %>%
+  plot_time_series_cv_plan(date, value, .interactive = FALSE,
+                           .title = "Hawaii - Partition Train / Test") +
+  theme(strip.text = element_blank())
+```
+
+## Preprocessor recipes 🌮
+
+📌 The transformation recipes are defined **following the** 🌟 **Tidymodels framework** 🌟.
+
+-   🔹**recipe_base:** base recipe, representing the base preprocessing specification, where the formula is $value=f(date)$.
+
+-   🔹**recipe_date_features:** base_recipe + some additional features generated from the date column: 'month','year'.
+
+-   🔹r**ecipe_date_extrafeatures:** recipe_date_features + more additional features from the date column: 'quarter','semester'.
+
+-   🔹**recipe_date_extrafeatures_lag:** recipe_date_extrafeatures + 6 lagged columns including lagged values. The NA values for the first observations, where no lagged values can be computed, are imputed with a time series imputation step.
+
+-   🔹**recipe_base_fourier:** fourier transformation applied to the date feature.
+
+```{r}
+#| label: define-recipes
+#| code-fold: false
+# Recipe without steps, just imputation of missing values
+recipe_base <- recipe(value~date, data=data) %>% 
+    step_ts_impute(all_numeric(), period=365)
+
+# Some date variables
+recipe_date_features <- recipe_base %>% 
+  step_date(date, features = c('month','year'))
+
+# More date variables
+recipe_date_extrafeatures <- recipe_date_features %>% 
+  step_date(date, features = c('quarter','semester'))
+       
+# Lagged values: 1 to 6 months lag  
+recipe_date_extrafeatures_lag <- recipe_date_extrafeatures %>% 
+  step_lag(value, lag = 1:6) %>% 
+  step_ts_impute(all_numeric(), period=365)
+  
+# Fourier transformation
+recipe_date_extrafeatures_fourier <-recipe_date_extrafeatures  %>% 
+  step_fourier(date, period = 365/12, K = 1)
+```
+
+## Models 🚀
+
+📌 Below are the models that will be fitted.
+
+-   🔹**auto_arima_boost**: a automatic ARIMA boosted model specification.
+
+-   🔹**prophet_boost:** a prophet model specification.
+
+-   🔹**prophet_boost_log:** a prophet model specification with logarithmic growth.
+
+-   🔹**mars:** a Multivariate Adaptive Regression Splines model specification.
+
+-   🔹**nnetar:** a Neural network time series model specification.
+
+```{r}
+#| label: define-models
+#| code-fold: false
+# prophet_xgboost
+prophet_boost <- prophet_boost(mode = 'regression') %>% 
+  set_engine("prophet_xgboost")
+
+# prophet_xgboost logistic
+prophet_boost_log <- prophet_boost(
+    mode = 'regression',
+    changepoint_range = 0.8,
+    logistic_floor = min(data$value),
+    logistic_cap = max(data$value),
+    growth = 'logistic'
+  ) %>%
+  set_engine("prophet_xgboost")
+
+# mars
+mars <- mars( mode = 'regression') %>% 
+  set_engine('earth')
+
+# nnetar
+nnetar <- nnetar_reg() %>% 
+  set_engine("nnetar")
+
+#auto_arima_xgboost
+auto_arima_boost <- arima_boost() %>% 
+  set_engine('auto_arima_xgboost')
+```
+
+## Workflowsets 🤩
+
+⚙️ Through **Workflowsets** we can [automatically fit all possible combinations of models and recipes]{.ul}. Here we are adapting workflowsets to modeltime, for the original workflowsets application see: [workflowsets 0.0.1](https://www.tidyverse.org/blog/2021/03/workflowsets-0-0-1/)
+
+```{r}
+#| label: create-workflowset
+#| code-fold: false
+wfsets <- workflow_set(
+  preproc = list(
+    base                  = recipe_base,
+    features              = recipe_date_features, 
+    extrafeatures         = recipe_date_extrafeatures,
+    extrafeatures_lag     = recipe_date_extrafeatures_lag,
+    extrafeatures_fourier = recipe_date_extrafeatures_fourier
+  ),
+  models  = list(
+    M_arima_boost       = auto_arima_boost,
+    M_prophet_boost_log = prophet_boost_log, 
+    M_prophet_boost     = prophet_boost,
+    M_mars              = mars,
+    M_nnetar            = nnetar
+  ),
+  cross   = TRUE
+) 
+wfsets
+```
+
+📝 Since the models nnetar and mars have a strange behavior when including lags, [we have decided not to include them in the models to fit.]{.ul} To remove models from the wfsets object it is possible to use the **anti_join()** function from **dplyr** 📦
+
+```{r}
+#| label: remove-lag-workflows
+#| code-fold: false
+wfsets <- wfsets %>% 
+  anti_join(
+    tibble(wflow_id = c("extrafeatures_lag_M_nnetar", 
+                        "extrafeatures_lag_M_mars")), 
+            by = "wflow_id")
+```
+
+## Models fit 🌀
+
+Through **modeltime_wfs_fit**, a function included in **sknifedatar** 📦, a workflowsets object including time series workflows can be fitted on an individual series. This function only requires the workflowsets object, the time series split proportion and the time series.
+
+```{r}
+#| label: fit-workflowset
+#| eval: false
+#| message: true
+#| code-fold: false
+set.seed(1234)
+split_prop <- 0.8
+wffits <- modeltime_wfs_fit(.wfsets = wfsets, 
+                            .split_prop = split_prop, 
+                            .serie=data)
+wffits %>% head(2)
+```
+
+Observing the object wfftis, it can be seen that all metrics corresponing to each combination of recipes with models are displayed. Also, the model fitted is stored.
+
+```{r}
+#| label: save-wffits
+#| eval: false
+#| echo: false
+saveRDS(wffits, 'wffits.rds')
+```
+
+
+```{r}
+#| label: load-wffits
+#| echo: false
+#| column: page
+split_prop <- 0.8
+wffits <- readRDS('wffits.rds')
+wffits$.fit_model <- map(wffits$.fit_model, function(fit) {
+  fit$.model <- map(fit$.model, restore_step_lag)
+  fit
+})
+wffits %>% head(2)
+```
+
+🔹 This object is displayed below in a well formatted table. Notice that the **.fit_model** column is excluded for better visualization.
+
+```{r}
+#| label: models-evaluation-table
+#| column: page
+wffits %>%
+  select(-.fit_model, -.model_desc, -.type) %>% 
+  separate(.model_id, c('recipe', 'model'), sep='_M_', remove=FALSE) %>% 
+  arrange(desc(rsq)) %>% 
+  gt() %>% 
+  tab_header(title='Models sets evaluation') %>% 
+  tab_footnote(
+    footnote = "Only possible combinations of models with recipes are shown.",
+    locations = cells_column_labels(
+      columns = c(.model_id))
+  )
+```
+
+# Forecast on testing partition 🔮
+
+🔹 For each workflow a forecast is made in the test partition. This can be done through the **modeltime_wfs_forecast** function, also from **sknifedatar** 📦. Notice that this is an adaptation from the modeltime_forecast function. In order to predict on test data, it is only required to specify the wffits object, the series and the split proportion.
+
+```{r}
+#| label: plot-test-forecast
+#| code-fold: false
+#| fig-height: 7
+modeltime_wfs_forecast(.wfs_results = wffits, 
+                       .serie = data, 
+                       .split_prop=split_prop) %>% 
+  plot_modeltime_forecast(.interactive=FALSE)+
+  theme(legend.direction = 'vertical')
+```
+
+# Heatmaps of metrics for each model 🔦
+
+The workflowsets package allows to fit all possible combinations of models and preprocessors. We have included an additional function on the **sknifedatar** 📦 package. The **modeltime_wfs_heatmap** [allows to easily generate a heatmap for each recipe and model on a wffits object]{.ul} 🙌 generated with the **modeltime_wfs_fit** function.
+
+The **modeltime_accuracy** function from **modeltime** generates 6 time series metrics ('mae','mape','mase','smape','rmse','rsq'). The **modeltime_wfs_heatmap** takes as input the selected metric and the adjusted workflows and generates a heatmap.
+
+🚨 We have decided to exclude the MARS model from these heatmaps since it was shown before that the performance was not so good and the color scale of the heatmap works better without this model.
+
+```{r}
+#| label: exclude-mars
+#| code-fold: false
+wffits <- wffits %>% filter(.model_desc!='EARTH')
+```
+
+The **modeltime_wfs_heatmap** was applied to each metric, generating a dataframe that includes a row for each metric and a column that includes the heatmap plot.
+
+```{r}
+#| label: create-metric-heatmaps
+#| code-fold: false
+heatmap_metrics <-
+  data.frame(metric = c('mae', 'mape', 'mase', 'smape', 'rmse', 'rsq')) %>%
+  mutate(plot = map(metric, 
+                    ~ modeltime_wfs_heatmap(.wfs_results = wffits, 
+                                             metric = .x,
+                                             low_color = '#ece2f0',
+                                             high_color = '#02818a')
+  ))
+```
+
+```{r}
+#| label: display-first-heatmap
+#| eval: false
+#| echo: false
+#| fig-height: 2
+#| fig-width: 8
+heatmap_metrics$plot[[1]]
+```
+
+👉 In order to visualize the heatmaps on tabs, the **automagic_tabs** function from **sknifedatar** 📦 is used. For a better understanding of this function, visit: [Automagic Tabs in Distill/Rmarkdown files and time series analysis](https://rafzamb.github.io/sknifedatar/articles/automatic_tabs.html)
+
+```{r}
+#| label: enable-panelset
+#| code-fold: false
+xaringanExtra::use_panelset()
+```
+
+The following chunk is actually executed **inline**:
+
+```{r}
+#| label: heatmap-tabs-code
+#| eval: false
+#| code-fold: false
+#'r automagic_tabs(input_data=temp, panel_name="metric", .output="plot", 
+#                  echo=FALSE, .layout="l-page", fig.heigth=2, fig.width=10)'
+```
+
+`r automagic_tabs(input_data = heatmap_metrics, panel_name = "metric", .output = "plot", echo=FALSE, .layout = "l-body-outset", fig.heigth=2, fig.width=10)`
+
+## Models ranking 🥇
+
+🔹 The **modeltime_wfs_rank** function from **sknifedatar** generates a ranking of models generated with **modeltime_wfs_fit.**
+
+```{r}
+#| label: rank-models
+#| code-fold: false
+ranking <- modeltime_wfs_rank(wffits,
+                              rank_metric = "rsq", 
+                              minimize = FALSE)
+```
+
+```{r}
+#| label: ranking-table
+ranking %>% select(.model_id, rank, .model_desc) %>% gt() %>% 
+  tab_header(title='Model ranking') %>% 
+  opt_align_table_header('left')
+```
+
+➡️ The **best models** are selected based on a metric. In order to do this, the **modeltime_wfs_bestmodel** function is used, which gets the [best combination of model and recipe]{.ul} based on a a wffits object generated from the modeltime_wfs_fit function.
+
+This function allows to [select workflows on three ways:]{.ul}
+
+-   **.model = "top n", "Top n" or "tOp n":** where n is the number of best models to select.
+
+-   **.model = n,** where n is the number of best models to select.
+
+-   **.model = name of the workflow or workflows to select.**
+
+```{r}
+#| label: select-best-models
+#| code-fold: false
+wffits_best <- modeltime_wfs_bestmodel(.wfs_results = ranking, 
+                                      .model = "top 4", 
+                                      .metric = "mae", 
+                                      .minimize = TRUE)
+```
+
+```{r}
+#| label: best-models-table
+wffits_best %>% 
+  select(.model_id, rank, .model_desc) %>% head(5) %>% 
+  gt() %>% tab_header(title='Top 4 models') %>% 
+  opt_align_table_header('left')
+```
+
+## Forecast on test 👀
+
+👉After selecting the top 4 models, the **modeltime_wfs_forecast** is used again, but in this case for the best models.
+
+```{r}
+#| label: best-models-forecast-code
+#| eval: false
+#| code-fold: false
+modeltime_wfs_forecast(.wfs_results = wffits_best, 
+                       .serie = data, 
+                       .split_prop=split_prop) %>% 
+  plot_modeltime_forecast(.interactive=FALSE)
+```
+
+```{r}
+#| label: plot-best-models-forecast
+#| echo: false
+modeltime_wfs_forecast(.wfs_results = wffits_best, 
+                       .serie = data, 
+                       .split_prop=split_prop) %>% 
+  plot_modeltime_forecast(.interactive=FALSE)+
+  theme(legend.direction = 'vertical')
+```
+
+## Models refit 🌀
+
+Now the models are re-fitted for the whole dataset (training + testing partitions), through the modeltime_wfs_refit function from **sknifedatar.**
+
+🔹 This function applies the **modeltime_refit()** function from **modeltime** to the wffits object generated from the modeltime_wfs_fit function.
+
+```{r}
+#| label: refit-best-models
+#| eval: false
+#| code-fold: false
+wfrefits <- modeltime_wfs_refit(.wfs_results = wffits_best, .serie = data)
+wfrefits
+```
+
+```{r}
+#| label: load-wfrefits
+#| echo: false
+#saveRDS(wfrefits,'wfrefits.rds')
+wfrefits <- read_rds('wfrefits.rds')
+wfrefits$.model <- map(wfrefits$.model, restore_step_lag)
+wfrefits
+```
+
+## Future forecast 🧙
+
+Now the **modeltime_wfs_forecast** is used again, but for future forecasting. In order to do this, the [.h parameter is included]{.ul}.
+
+```{r}
+#| label: plot-future-forecast
+#| code-fold: false
+wfrefits_forecast <- modeltime_wfs_forecast(.wfs_results = wfrefits, 
+                                            .serie = data, 
+                                            .h = '1 year',
+                                            .split_prop = split_prop) 
+
+wfrefits_forecast %>% 
+  plot_modeltime_forecast(.interactive=FALSE) +
+  theme(legend.direction = 'vertical')
+```
+
+# Workflowsets for multiple series 💡
+
+🔹[Considering the 4 series selected at the beginning.]{.ul} The first necessary step is to nest the series into a **nested dataframe**, where the first column is the state, and the second column is the nested_column (date and value).
+
+```{r}
+#| label: nest-series
+#| code-fold: false
+nested_data <- data_states %>% 
+  nest(nested_column=-state)
+```
+
+```{r}
+#| label: nested-series-table
+#| echo: false
+library(reactable)
+library(htmltools)
+reactable(nested_data, details = function(index) {
+  data <- data_states[data_states$state == nested_data$state[index], c('date','value')] %>% 
+    mutate(value = round(value, 2))
+  div(style = "padding: 16px",
+                 reactable(data, outlined = TRUE)
+  )
+}, defaultPageSize=5)
+```
+
+## 1️⃣Multiple workflows sets fit
+
+The **modeltime_wfs_multifit** function from **sknifedatar** 📦 allows a 🌟 [workflowset object to be fitted over multiple time series]{.ul} 🌟. In this function, the workflow_set object is the same as the one used before, since it contains the diferent model + recipes combinations.
+
+```{r}
+#| label: fit-multiple-series
+#| eval: false
+#| code-fold: false
+set.seed(1234)
+wfs_multifit <- modeltime_wfs_multifit(serie = nested_data, 
+                                       .prop = 0.8, 
+                                       .wfs  = wfsets)
+```
+
+```{r}
+#| label: load-wfs-multifit
+#| echo: false
+#saveRDS(wfs_multifit, 'wfs_multifit.rds')
+wfs_multifit <- readRDS('wfs_multifit.rds')
+```
+
+👉 The fitted object is a list containing the fitted models (**table_time**) and the corresponding metrics for each model (**models_accuracy**).
+
+```{r}
+#| label: display-table-time
+#| eval: false
+#| echo: false
+wfs_multifit$table_time %>% head(2)
+```
+
+```{r}
+#| label: display-models-accuracy
+#| eval: false
+#| echo: false
+wfs_multifit$models_accuracy %>% head(2)
+```
+
+🔹 Using the models_accuracy table included in the wfs_multifit object, a heatmap can be generated for a specific metric for each series 🔍 . This is done using the **modeltime_wfs_heatmap** function presented above.
+
+```{r}
+#| label: create-series-heatmaps
+#| code-fold: false
+plots <- wfs_multifit$models_accuracy %>% 
+  select(-.model_id) %>%  
+  rename(.model_id=.model_names) %>% mutate(.fit_model = '') %>% 
+  group_by(name_serie) %>% 
+  nest() %>% 
+  mutate(plot = map(data, ~ modeltime_wfs_heatmap(., metric = 'rsq',
+                                                 low_color = '#ece2f0',
+                                                 high_color = '#02818a'))) %>% 
+  ungroup()
+
+```
+
+`r automagic_tabs(input_data = plots, panel_name = "name_serie", .output = "plot", echo=FALSE, .layout = "l-body-outset", fig.heigth=2, fig.width=10)`
+
+## 2️⃣Multiple forecast
+
+Another function included in **sknifedatar** is **modeltime_wfs_multiforecast**, which generates 🧙 [forecast of a workflow_set fitted object over multiple time series]{.ul}.
+
+```{r}
+#| label: forecast-multiple-series
+#| code-fold: false
+wfs_multiforecast <- modeltime_wfs_multiforecast(
+  wfs_multifit$table_time, .prop=0.8)
+```
+
+🔹The **plot_modeltime_forecast** function from **modeltime** is used to visualize each forecast, where the nested_forecast is unnnested before using the function. As it can be seen, many models did not perform well.
+
+```{r}
+#| label: plot-multiple-forecasts
+#| code-fold: false
+#| column: page
+#| fig-height: 5
+#| fig-width: 10
+wfs_multiforecast %>% 
+      select(state, nested_forecast) %>% 
+      unnest(nested_forecast) %>% 
+      filter(.model_desc!='base_M_mars') %>% 
+      group_by(state) %>% 
+      plot_modeltime_forecast(
+        .legend_max_width = 12,
+        .facet_ncol = 2, 
+        .line_size = 0.5,
+        .interactive = FALSE,
+        .facet_scales = 'free_y',
+        .title='Proyecciones') +
+  theme(legend.position='bottom')
+```
+
+## 3️⃣ Best models
+
+The **modeltime_wfs_multibest** 🏅 from **sknifedatar** obtains the [best workflow/model for each time series]{.ul} based on a performance metric (one of 'mae', 'mape','mase', 'smape','rmse','rsq').
+
+```{r}
+#| label: select-best-by-series
+#| code-fold: false
+wfs_bests<- modeltime_wfs_multibestmodel(
+      .table = wfs_multiforecast,
+      .metric = "rsq",
+      .minimize = FALSE
+    )
+```
+
+## 4️⃣Multiple refit
+
+Now that we've selected the best model for each series, the **modeltime_wfs_multirefit** function is used in order to [retrain a set of workflows on all the data (train and test)]{.ul} 👌
+
+```{r}
+#| label: refit-multiple-series
+#| eval: false
+#| code-fold: false
+set.seed(1234)
+wfs_refit <- modeltime_wfs_multirefit(wfs_bests)
+```
+
+```{r}
+#| label: load-wfs-refit
+#| echo: false
+#saveRDS(wfs_refit, 'wfs_refit.rds')
+wfs_refit <- readRDS('wfs_refit.rds')
+```
+
+## 5️⃣Final forecast
+
+Finally, [a new forecast is generated for the refitted object]{.ul} 🧙, resulting in 4 forecasts, one for each series. In this case, the **modeltime_wfs_multiforecast** is used with .h paramenter = '12 month', giving a future forecast.
+
+```{r}
+#| label: plot-final-forecast
+#| code-fold: false
+#| column: page
+#| fig-height: 5
+#| fig-width: 10
+wfs_forecast <- modeltime_wfs_multiforecast(wfs_refit, .h = "12 month")
+
+wfs_forecast %>% 
+      select(state, nested_forecast) %>% 
+      unnest(nested_forecast) %>% 
+      group_by(state) %>% 
+      plot_modeltime_forecast(
+        .legend_max_width = 30,
+        .facet_ncol = 1, 
+        .line_size = 0.5,
+        .interactive = FALSE,
+        .facet_scales = 'free_y',
+        .title='Proyecciones')+
+  theme(legend.position='right')
+```
+
+# Final comments
+
+👉Time series modeling in programming languages ​​like R or python usually takes hundreds or thousands of lines of code.
+
+📌 In this post, we've explored the possibilities of using a Tidy framework (Tidymodels + Modeltime + Workflowsets) in order to better understand which model and preprocessor is better for forecasting on a specific time series.
+
+This is an extension to out previous functions modeltiem_multi\_{}, a collection of functions that expand modeltime possibilities into working with multiple time series at once.
+
+We hope it has been useful, thanks for reading us 👏👏👏.
+
+## Contacts ✉
+
+Karina Bartolome, [Linkedin](https://www.linkedin.com/in/karinabartolome/), [Twitter](https://twitter.com/karbartolome), [Github](https://github.com/karbartolome), [Blogpost](https://karbartolome.github.io/blog/).
+
+Rafael Zambrano, [Linkedin](https://www.linkedin.com/in/rafael-zambrano/), [Twitter](https://twitter.com/rafa_zamr), [Github](https://github.com/rafzamb), [Blogpost](https://rafael-zambrano-blog-ds.netlify.app/).

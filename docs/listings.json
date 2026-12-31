@@ -5,10 +5,16 @@
       "/posts/logistic_titanic/logistic_titanic.html",
       "/posts/markov_wages/markov_wages.html",
       "/posts/cluster_spotify/cluster_spotify.html",
+      "/posts/pandas_subway/pandas_subway.html",
       "/posts/pipelines_housing/pipelines_housing.html",
       "/posts/table_subway/table_subway.html",
       "/posts/multivariate_poverty/multivariate_poverty.html",
+      "/posts/ggplot_layers/ggplot_layers.html",
       "/posts/tidypandas/tidypandas.html",
+      "/posts/workflowsets_timeseries/workflowsets_timeseries.html",
+      "/posts/tabs_timeseries/tabs_timeseries.html",
+      "/posts/models_timeseries/models_timeseries.html",
+      "/posts/calendar_bikes/calendar_bikes.html",
       "/posts/networks_trade/networks_trade.html"
     ]
   }
