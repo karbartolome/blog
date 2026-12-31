@@ -42,6 +42,7 @@ uvx ruff format posts/<slug>/<slug>.qmd   # formats the {python} chunks in place
 - `.gitignore` excludes `*.csv`, `*.rds` and `.env`, so some post inputs exist only on the author's machine:
   - `cluster_spotify`: `df.rds`
   - `markov_wages`: `01_data/df_clean.csv` (rebuilt by the post's `eval: false` chunk)
+  - `models_timeseries`: `models/*.rds` (rebuilt automatically: missing models are refit and saved on render, about 3 minutes; delete a file after changing that model's code, or the old fit is reused)
   - `networks_trade`: `data/df.csv`
   - `pipelines_housing`: `data/train.csv` and `data/test.csv`
 - Other posts download their data at render time and need network access.

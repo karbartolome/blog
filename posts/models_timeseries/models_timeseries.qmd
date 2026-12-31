@@ -1,0 +1,2062 @@
+---
+title: "Múltiples modelos sobre múltiples series de tiempo: Un enfoque Tidy"
+description: |
+  Implementación de modelos de series de tiempo, utilizando el framework Tidymodels a través del paquete Modeltime. Ajuste de un modelo para una serie individual, varios modelos para una serie y múltiples modelos en múltiples series. El caso de uso corresponde a series de tiempo de actividad en Argentina: Flujo Vehicular y Estimador de Actividad Económica.
+author:
+  - name: "Karina Bartolomé"
+  - name: "Rafael Zambrano"
+date: "2021-03-17"
+image: preview.png
+twitter:
+  site: '\@karbartolome'
+  creator: "Karina Bartolomé & Rafael Zambrano"
+format:
+  html:
+    toc: true
+    toc-depth: 5
+    code-fold: true
+    code-summary: "Mostrar código"
+resources:
+  - data/videos/*.mp4
+link-citations: true
+license: "CC BY"
+bibliography: bib.bib
+categories: [r, time series, machine learning]
+draft: false
+---
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(echo = TRUE, 
+                      eval = TRUE,
+                      warning = FALSE, 
+                      message = FALSE)
+
+# Modelos guardados en models/: si el .rds existe se carga; si no, se entrena y se guarda.
+# Para volver a entrenar, borrar el .rds correspondiente.
+dir.create("models", showWarnings = FALSE)
+ruta_modelo <- function(nombre) file.path("models", paste0(nombre, ".rds"))
+falta_modelo <- function(nombre) !file.exists(ruta_modelo(nombre))
+cargar_o_guardar <- function(nombre) {
+  if (falta_modelo(nombre)) {
+    saveRDS(get(nombre, envir = globalenv()), ruta_modelo(nombre))
+  } else {
+    assign(nombre, readRDS(ruta_modelo(nombre)), envir = globalenv())
+  }
+}
+```
+
+# **⚠️ Antes de empezar ...**
+
+Nos gusta la estadística, la matemática, la programación y trabajamos como científicos de datos 🤖, sin embargo, no somos expertos en el tema 🤷🏻. Estamos en un proceso constante de aprendizaje, siéntanse libres de plantear o comentar cualquier idea o sugerencia que consideren 📫 . Simplemente compartimos algo que con "suerte" les pueda servir 🙌🏻🙌🏻🙌🏻.
+
+**¿De qué hablaremos en este post? 🔎**
+
+📌 El objetivo es mostrar la **implementación de modelos de machine learning sobre datos de series de tiempo**👌🏻, tomamos como ejemplo las series de [Flujo vehicular por unidades de peaje AUSA en la Ciudad Autónoma de Buenos Aires](https://data.buenosaires.gob.ar/dataset/flujo-vehicular-por-unidades-de-peaje-ausa) 🚗 y del [Estimador Mensual de Actividad Económica (EMAE) sectorial de Argentina](https://www.indec.gob.ar/indec/web/Nivel4-Tema-3-9-48) ⚙️.
+
+👉🏻 El mayor énfasis está puesto en mostrar el abanico de posibilidades que ofrece [**modeltime**]{.ul}[^1] 📦, desarrollado por [Matt Dancho](https://github.com/mdancho84) 👏🏻. Dicho paquete permite modelar series de tiempo siguiendo la filosofía de [**tidymodels**]{.ul}[^2] 📦. Por lo tanto, **se pasarán por alto algunas consideraciones técnicas propias de estas series**. Puntualmente mostraremos de manera sencilla y didáctica (en la medida de lo posible 🤣) las siguientes aplicaciones:
+
+[^1]: [@modeltime]
+
+[^2]: [@tidymodels]
+
+-   [x] Análisis de series de tiempo (descomposición, estacionalidad y autocorrelación).
+
+-   [x] Detección de anomalías en series de tiempo.
+
+-   [x] Ingeniería de variables en series de tiempo.
+
+-   [x] 👉🏻 **Ajuste de un modelo a una serie individual.**
+
+-   [x] 👉🏻 **Ajuste de múltiples modelos a una serie individual.**
+
+-   [x] 👉🏻 **Ajuste de múltiples modelos a múltiples series.**
+
+-   [x] Selección del mejor modelo.
+
+📝 Se comenzará ajustando un modelo a una serie de tiempo. Luego, se ajustarán múltiples modelos a esa misma serie, seleccionando el modelo que mejor se ajuste. Finalmente, **se ajustarán** [**múltiples modelos a múltiples series**]{.ul}🙌🏻. El siguiente diagrama describe el **esquema de análisis del artículo**:
+
+```{r}
+#| label: diagram-summary
+#| echo: false
+#| out-width: "100%"
+#| fig-align: center
+#| column: page-right
+knitr::include_graphics("data/diagramas/diagrama_resumen.png")
+```
+
+📌 Al momento de generar predicciones, el ejercicio propuesto es el siguiente: [**predecir cómo hubiera sido la evolución de la serie de no haber existido pandemia**]{.ul}, realizando la posterior comparación con los datos observados.
+
+```{r}
+#| label: meme-predict-past
+#| echo: false
+#| out-width: "70%"
+#| fig-align: center
+knitr::include_graphics("data/memes/predict-past.jpg")
+```
+
+👉🏻 Para estudiar en detalle todas las funcionalidades y casos de uso del framework, se recomienda consultar la [Website de modeltime](https://business-science.github.io/modeltime/).
+
+❗**Bonus track**: Creamos algunas funciones propias para automatizar ajustes, predicciones y evaluaciones de múltiples modelos en múltiples series 👌🏻. Todas ellas están almacenadas en el paquete [**sknifedatar**]{.ul}[^3] 📦.
+
+[^3]: @sknifedatar
+
+# Librerías 📚
+
+A continuación, se cargan las librerías utilizadas para elaborar este post.
+
+```{r}
+#| label: load-libraries
+#| code-fold: false
+library(tidyverse)
+library(tidymodels)
+library(modeltime)
+library(anomalize) 
+library(modeltime.resample)
+library(tibbletime)
+library(tseries)
+library(rsample)
+library(lubridate)
+library(timetk)
+library(gt)
+library(plotly)
+```
+
+👉 Fueron creadas algunas funciones para el ajuste y predicción de múltiples series 🙌, también se recopilaron fuentes de datos que posteriormente se transformaron en series de tiempo. Todos estos datasets y funciones se almacenaron en el paquete [**sknifedatar**]{.ul} 📦, A continuación se muestra la sintaxis para su instalación:
+
+```{r}
+#| label: install-sknifedatar
+#| eval: false
+#| code-fold: false
+devtools::install_github("rafzamb/sknifedatar")
+```
+
+```{r}
+#| label: load-sknifedatar
+#| code-fold: false
+library(sknifedatar)
+```
+
+# Ajuste de un modelo a una serie individual 📈
+
+Para el primer caso analizaremos datos de [Flujo Vehicular por Unidades de Peaje AUSA en la Ciudad Autónoma de Buenos Aires](https://data.buenosaires.gob.ar/dataset/flujo-vehicular-por-unidades-de-peaje-ausa) [^4] 🚗 . Vamos a trabajar con datos circulación de vehículos livianos en el peaje Avellaneda. El objetivo de esta primera sección es mostrar una introducción al uso del paquete [**modeltime**]{.ul}.
+
+[^4]: Hasta 2019 el tipo de vehículo fue Livianos o Pesados. Sin embargo, a partir de 2020 hubo un cambio en la metodología y se comenzó a informar a nivel más desagregado, también incorporando una categoría N/D o No disponible. Decidimos omitir la categoría NA y clasificar el resto entre Livianos y Pesados, aunque podría existir alguna consideración metodológica que no estemos considerando.
+
+El flujo de trabajo será el siguiente:
+
+-   [x] Datos
+
+-   [x] Modelo
+
+-   [x] Forecast
+
+## Datos 📊
+
+Los siguientes datos corresponden a series de flujo de circulación vehicular 🚙 por día durante el [período 2009-2020]{.ul}. Estos datos se encuentran disponibles en el paquete [**sknifedatar**]{.ul} 📦 y pueden utilizarse mediante la siguiente sintaxis.
+
+```{r}
+#| label: load-avellaneda
+#| code-fold: false
+df_avellaneda <- sknifedatar::data_avellaneda %>% 
+  mutate(date=as.Date(date)) 
+```
+
+```{r}
+#| label: table-avellaneda
+df_avellaneda %>% 
+  head(5) %>% 
+  gt() %>% 
+  tab_header(title='Flujo vehicular diario', 
+             subtitle='Estación Avellaneda') %>% 
+  tab_footnote(
+    footnote = "Fuente: GCBA",
+    locations = cells_column_labels(columns = value))
+```
+
+👀 Visualizando estos datos se puede observar las variaciones diarias y una fuerte caída durante la pandemia.
+
+```{r}
+#| label: plot-avellaneda
+#| code-fold: false
+df_avellaneda %>% 
+  plot_time_series(.date_var = date, 
+                   .value = value, 
+                   .interactive = FALSE, 
+                   .line_size = 0.15) 
+```
+
+## Modelo 🚀
+
+```{r}
+#| label: meme-machine-learning
+#| echo: false
+#| out-width: "70%"
+#| fig-align: center
+knitr::include_graphics("data/memes/machine-learning.png")
+```
+
+A continuación se ajustará un modelo sobre estos datos, realizando previamente una partición temporal de la serie en train y test. Finalmente 🧙 se proyectará qué hubiera pasado en caso de no haber existido pandemia.
+
+### Partición en train y test
+
+🔹Primero se realiza un filtro para considerar sólo datos previos al 2020 (considerando 2020 como un año atípico). Luego, mediante la función **initial_time_split()** ✂️ se genera una [**partición temporal de los datos**]{.ul} 📆, siendo los últimos meses los datos de evaluación. Utilizando un umbral del 80%, 3213 observaciones (días) corresponden al dataset de entrenamiento y 804 al de evaluación.
+
+```{r}
+#| label: split-avellaneda
+#| code-fold: false
+df_avellaneda_model <- df_avellaneda %>%
+  filter(date<'2020-01-01') 
+
+splits_transporte <- initial_time_split(
+  data = df_avellaneda_model, 
+  prop = 0.8)
+
+splits_transporte
+```
+
+![](data/diagramas/time.png)
+
+### Modelo prophet
+
+🔹 Se define la **especificación del modelo** a utilizar. En este caso, se utiliza el modelo [**Prophet**](https://facebook.github.io/prophet/), un modelo muy conocido desarrollado por Facebook .
+
+```{r}
+#| label: prophet-spec
+#| code-fold: false
+prophet_reg(mode='regression')
+```
+
+🔹 Se define el **algoritmo** desde el cual se utiliza el modelo:
+
+```{r}
+#| label: prophet-engine
+#| code-fold: false
+prophet_reg(mode='regression') %>%
+  set_engine('prophet')
+```
+
+🔹 Se **ajusta** el modelo a los datos de entrenamiento. Se agrega un fit al modelo luego del "%\>%" , especificando la data para ajustar y las variables a predecir: **"value \~ date"** significa que la variable dependiente es **value** (cantidad de vehículos) y la independiente "\~" es **date** (fecha).
+
+```{r}
+#| label: prophet-fit
+#| eval: !expr falta_modelo("m_prophet_transporte")
+#| code-fold: false
+m_prophet_transporte <-prophet_reg(mode='regression') %>%
+  set_engine('prophet') %>% 
+  fit(value~date, data = training(splits_transporte))
+```
+
+```{r}
+#| label: cache-prophet-fit
+#| include: false
+cargar_o_guardar("m_prophet_transporte")
+```
+
+```{r}
+#| label: prophet-print
+#| code-fold: false
+m_prophet_transporte
+```
+
+### Forecast
+
+🔹 Utilizando el modelo ajustado, se procede a generar **predicciones** 🔮 sobre la partición de evaluación para posteriormente compararlas con los valores observados. Esto permite generar intervalos de confianza para las proyecciones y también obtener métricas de evaluación del modelo.
+
+```{r}
+#| label: prophet-calibrate
+#| code-fold: false
+calibrate_transporte <- m_prophet_transporte %>% 
+  modeltime_table() %>% 
+  modeltime_calibrate(new_data=testing(splits_transporte)) 
+
+calibrate_transporte
+```
+
+🔹 Se utiliza la función **modeltime_forecast()** para proyectar la serie. Se deben indicar los datos actuales **'actual_data'**, que son los datos observados.
+
+[Algunas cuestiones a tener en cuenta:]{.ul}
+
+-   Si se quiere realizar una proyección en datos futuros 🔮 se debe utilizar **'h'** indicando cuántos períodos se quiere proyectar.
+
+-   **'new_data'** permite pasar un dataframe para el cual se quiere predecir el valor. En este caso utilizaremos esta última opción dado que no estamos intentando proyectar al futuro ☝️.
+
+-   La opción **'new_data'** también sirve el caso en que el modelo se base en datos externos (clima 🌦️ por ejemplo). Si se entrena un modelo de serie de tiempo con [**una variable que no sea una transformación de la fecha**]{.ul} 📅, necesariamente luego se debe indicar el forecast de clima para que el modelo haga la predicción.
+
+```{r}
+#| label: prophet-forecast
+#| code-fold: false
+forecast_transporte <- calibrate_transporte %>% 
+  modeltime_forecast(
+    new_data    = testing(splits_transporte),
+    actual_data = df_avellaneda_model
+  ) 
+```
+
+🔹 Para visualizar las proyecciones, se utiliza la función **plot_modeltime_forecast**.
+
+```{r}
+#| label: prophet-forecast-plot
+#| code-fold: false
+forecast_transporte %>% 
+    plot_modeltime_forecast(
+    .legend_max_width = 30, 
+    .interactive      = FALSE,
+    .conf_interval_alpha = 0.2, 
+    .line_size=0.2
+    ) 
+```
+
+Con la función **modeltime_accuracy()** se pueden visualizar las métricas de este modelo 🧪. En las secciones posteriores se pueden encontrar más detalles sobre estas [métricas de evaluación]{.ul}.
+
+```{r}
+#| label: prophet-accuracy
+#| code-fold: false
+calibrate_transporte %>% 
+  modeltime_accuracy() %>% 
+  gt() %>% tab_header('Métricas de evaluación')
+```
+
+# Ingeniería de variables 🛠️
+
+🔹 La creación de variables es uno de los aspectos fundamentales en modelos series de tiempo. A través del paquete [**recipes**]{.ul}[^5] 📦 podemos realizar una gran variedad de transformaciones en forma simple y organizada. Este es uno de los principales paquetes incluidos en [**tidymodels**]{.ul}.
+
+[^5]: @recipes
+
+A continuación se muestran algunos ejemplos de cómo funciona este paquete.
+
+-   🌮 **Receta para predecir el valor en función de la fecha**:
+
+Se añade un paso para obtener mes, trimestre y año como variables, utilizando **step_date()**. Luego, otro paso (**step_lag()**) nos permite generar un rezago de la variable a predecir (value), tomando el valor un día antes de la fecha en cuestión.
+
+```{r}
+#| label: recipe-lag
+#| code-fold: false
+receta_transporte <- recipe(value ~ ., data = training(splits_transporte)) %>%
+  
+    step_date(date, features = c("month", "quarter", "year"), ordinal=TRUE) %>% 
+  
+    step_lag(value, lag = 1)
+```
+
+```{r}
+#| label: table-recipe-lag
+receta_transporte %>% 
+  prep() %>% juice() %>% head(3) %>% gt() %>% 
+  tab_header('Datos luego de añadir variables de fecha y 1 rezago')
+```
+
+❗En el caso anterior el primer valor de lag_1\_value es nulo debido a que no hay observaciones anteriores a esa fecha para buscar el valor anterior. Por esta razón, se puede incorporar un [nuevo paso]{.ul} (**step_ts_impute()**) para imputar valores nulos en series temporales:
+
+```{r}
+#| label: recipe-impute
+#| code-fold: false
+receta_transporte <- receta_transporte %>% 
+  
+  step_ts_impute(all_numeric(), period=365)
+```
+
+```{r}
+#| label: table-recipe-impute
+receta_transporte %>% 
+  prep() %>% juice() %>% head(3) %>% gt() %>% 
+  tab_header('Datos luego de imputar de valores nulos en series temporales')
+```
+
+La forma de utilizar esta [**receta**]{.ul} en un modelo es la siguiente:
+
+-   Se genera un **workflow** ♾.
+
+-   Se añade la **receta** 🍳.
+
+-   Se añade el **modelo** 🤖.
+
+-   Se **entrena** 💪.
+
+🔹Esto proviene del framework [**tidymodels**]{.ul} y tiene la ventaja de que permite predecir con datos en formato original 🙌🏼, de forma tal que antes de realizar la predicción se aplica la receta de transformación de variables.
+
+```{r}
+#| label: prophet-boost-workflow
+#| code-fold: false
+m_prophet_boost_transporte <- workflow() %>% 
+  add_recipe(receta_transporte) %>% 
+  add_model(
+    prophet_boost(mode='regression') %>%
+      set_engine("prophet_xgboost")
+  ) 
+```
+
+```{r}
+#| label: prophet-boost-fit
+#| eval: !expr falta_modelo("m_prophet_boost_transporte")
+#| code-fold: false
+m_prophet_boost_transporte <- m_prophet_boost_transporte %>% 
+  fit(data = training(splits_transporte))
+```
+
+```{r}
+#| label: cache-prophet-boost-fit
+#| include: false
+cargar_o_guardar("m_prophet_boost_transporte")
+```
+
+A continuación se muestran las [**métricas de evaluación**]{.ul} 🧪 y puede observarse que el modelo performó de forma similar al caso anterior.
+
+```{r}
+#| label: prophet-boost-accuracy-code
+#| eval: false
+#| code-fold: false
+m_prophet_boost_transporte %>% 
+  modeltime_table() %>% 
+  modeltime_calibrate(new_data=testing(splits_transporte)) %>% 
+  modeltime_accuracy() 
+```
+
+```{r}
+#| label: prophet-boost-accuracy
+#| echo: false
+m_prophet_boost_transporte %>% 
+  modeltime_table() %>% 
+  modeltime_calibrate(new_data=testing(splits_transporte)) %>% 
+  modeltime_accuracy() %>% 
+  gt() %>% 
+  tab_header('Métricas de evaluación')
+```
+
+👉🏼 Existen muchas otras opciones para generar transformaciones de variables temporales. Para más información sobre trabajar con recetas en series de tiempo: [Preprocessing & feature engineering operations for use with recipes and the tidymodels ecosystem](https://business-science.github.io/timetk/reference/index.html#section-feature-engineering-operations-recipe-steps-){.uri}.
+
+🔹 **Recetas de transformaciones a utilizar en el caso de análisis:**
+
+Primero se genera una **receta** y luego se añaden ciertos pasos adicionales en una segunda receta para que todas las variables queden como numéricas, dado que ciertos modelos requieren que las variables sean numéricas.
+
+🍲 [**Receta 1:**]{.ul} para modelos en los cuales no es necesario que todos los datos sean numéricos
+
+```{r}
+#| label: recipe-transport-1
+#| code-fold: false
+receta_transporte_1 <- recipe(value ~ date, data = training(splits_transporte)) %>%
+  
+  step_timeseries_signature(date) %>% 
+  
+  step_rm(contains("iso"), 
+          contains("minute"), 
+          contains("hour"),
+          contains("am.pm"), 
+          contains("xts"), 
+          contains("second"),
+          date_index.num, 
+          date_wday, 
+          date_month)
+```
+
+```{r}
+#| label: table-recipe-transport-1
+receta_transporte_1 %>% 
+  prep() %>% juice() %>% head(2) %>% gt()
+```
+
+🍝 [**Receta 2**]{.ul}**:** Para modelos en los cuales es necesario que todos los datos sean numéricos)
+
+```{r}
+#| label: recipe-transport-2
+#| code-fold: false
+receta_transporte_2 <- receta_transporte_1 %>% 
+  
+  step_mutate(date = as.numeric(date)) %>% 
+  
+  step_normalize(all_numeric(), -all_outcomes()) %>% 
+  
+  step_dummy(date_month.lbl, date_wday.lbl)
+```
+
+```{r}
+#| label: table-recipe-transport-2
+receta_transporte_2 %>% 
+  prep() %>% juice() %>% head(2) %>% gt()
+```
+
+# Múltiples modelos en una serie de tiempo 🌀
+
+```{r}
+#| label: gif-multiple-models
+#| echo: false
+#| out-width: "70%"
+#| fig-align: center
+knitr::include_graphics('https://media1.tenor.com/images/e908ff336555735e82d728c07ccb0627/tenor.gif?itemid=17370353')
+```
+
+Para la **especificación de los modelos** que se van a entrenar, se puede utilizar un addin de [**parsnip**]{.ul} 🙌 que permite generar la especificación de cada modelo de manera sencilla:
+
+```{r}
+#| label: parsnip-addin
+#| eval: false
+#| code-fold: false
+parsnip::parsnip_addin()
+```
+
+```{=html}
+<video src="data/videos/parsnip_addin.mp4" autoplay loop muted playsinline controls style="width: 100%;" aria-label="Uso del addin de parsnip para generar la especificación de los modelos"></video>
+```
+
+## Modelos
+
+🔹 Se definen y entrenan los **modelos** 🚀 a utilizar.
+
+```{r}
+#| label: transport-models
+#| eval: !expr falta_modelo("modelos_transporte")
+#| code-fold: false
+set.seed(123)
+
+# Modelo Auto-ARIMA
+m_autoarima_transporte = arima_reg() %>% 
+  set_engine('auto_arima') %>%  
+  fit(value~date, data=training(splits_transporte))
+
+# Modelo exponential smoothing
+m_exp_smoothing_transporte = exp_smoothing() %>% 
+  set_engine('ets') %>% 
+  fit(value~date, data=training(splits_transporte))
+
+# Modelo prophet boosted
+m_prophet_boost_transporte <- workflow() %>% 
+  add_recipe(receta_transporte_1) %>% 
+  add_model(
+    prophet_boost(mode='regression') %>%
+      set_engine("prophet_xgboost")
+  ) %>% 
+  fit(data = training(splits_transporte))
+
+# Modelo NNetar
+m_nnetar_transporte <- workflow() %>%
+  add_recipe(receta_transporte_1) %>% 
+  add_model(
+    nnetar_reg() %>%
+      set_engine("nnetar")
+  ) %>% 
+  fit(training(splits_transporte))
+
+# Modelo MARS
+m_mars_transporte <- workflow() %>%
+  add_recipe(receta_transporte_2) %>%
+  add_model(
+    mars(mode = "regression") %>%
+      set_engine("earth") 
+  ) %>%
+  fit(training(splits_transporte))
+```
+
+## Entrenamiento
+
+🔹 Para evaluar los modelos en conjunto se utiliza la función **modeltime_table()** de [**modeltime**]{.ul} que permite incorporar todos los modelos a una tabla.
+
+```{r}
+#| label: transport-modeltime-table
+#| eval: !expr falta_modelo("modelos_transporte")
+#| code-fold: false
+modelos_transporte <- modeltime_table(
+  m_autoarima_transporte,
+  m_exp_smoothing_transporte,
+  m_prophet_boost_transporte,
+  m_mars_transporte,
+  m_nnetar_transporte
+)
+```
+
+```{r}
+#| label: cache-transport-modeltime-table
+#| include: false
+cargar_o_guardar("modelos_transporte")
+```
+
+## Evaluación
+
+Se calculan las **métricas de performance** 🧪 de cada modelo en relación al dataframe de evaluación (según la partición inicial).
+
+**🔹MAE: Mean absolute error**
+
+**🔹MAPE: Mean absolute percentage error**
+
+**🔹MASE: Mean absolute scaled error**
+
+**🔹SMAPE: Symmetric mean absolute percentage error**
+
+**🔹RMSE: Root mean squared error**
+
+**🔹RSQ: R-Squared**
+
+| Métrica   | Fórmula |
+|:----------|:-------:|
+| **MAE**   | $\displaystyle \frac{\sum_{t=1}^{T}\lvert y_{t}-\hat{y}_{t}\rvert}{T}$ |
+| **MAPE**  | $\displaystyle \frac{\sum_{t=1}^{T}}{T}\left(\frac{\lvert y_{t}-\hat{y}_{t}\rvert}{y_{t}}\right)*100$ |
+| **MASE**  | $\displaystyle \frac{\sum_{t=1}^{T}}{T}\left(\frac{\lvert y_{t}-\hat{y}_{t}\rvert}{\frac{1}{T-m}\sum_{t=m+1}^{T}\lvert y_{t}-y_{t-m}\rvert}\right)$ |
+| **SMAPE** | $\displaystyle \frac{\sum_{t=1}^{T}}{T}\left(\frac{2\lvert y_{t}-\hat{y}_{t}\rvert}{\lvert y_{t}\rvert+\lvert\hat{y}_{t}\rvert}\right)$ |
+| **RMSE**  | $\displaystyle \left(\frac{\sum_{t=1}^{T}}{T}(\hat{y}_{t}-y_{t})^2\right)^{\frac{1}{2}}$ |
+| **RSQ**   | $\displaystyle 1-\frac{\sum_{t=1}^{T}(y_{t}-\hat{y}_{t})^2}{\sum_{t=1}^{T}(y_{t}-\bar{y})^2}$ |
+
+En base a estas métricas, se seleccionarán los modelos que mejor performan 🥇.
+
+```{r}
+#| label: transport-calibrate
+#| code-fold: false
+calibration_table_transporte <- modelos_transporte %>%
+    modeltime_calibrate(new_data = testing(splits_transporte))
+```
+
+🔹 Se visualiza la tabla con las **métricas de error y el r-cuadrado**. Los colores más oscuros indican mejor modelo en base a dicha métrica (menos error o mayor r cuadrado). Para esto, se utiliza la función **accuracy_table()**, que le da formato a la función **modeltime_accuracy()** utilizada anteriormente.
+
+```{r}
+#| label: accuracy-table-function
+accuracy_table <- function(.accuracy, 
+                           .subtitle=NULL,
+                           .color1='#c5cde0', 
+                           .color2='#6274a3',
+                           .round_num=0.01){
+
+  .accuracy %>%
+    select(-.type) %>%
+    mutate(across(where(is.numeric), \(x) round(x, 2))) %>%
+    gt(rowname_col = c(".model_id")) %>%
+    tab_header(title = 'Evaluación de modelos',
+               subtitle = .subtitle) %>%
+    cols_label(`.model_desc` = 'Modelo') %>%
+    data_color(columns = mae,
+               fn = scales::col_numeric(
+                 reverse = TRUE,
+                 palette = c('white',.color1, .color2), 
+                 domain = c(min(.accuracy$mae)-.round_num,
+                            max(.accuracy$mae)+.round_num)
+               )) %>% 
+    data_color(columns = mape,
+               fn = scales::col_numeric(
+                 reverse = TRUE,
+                 palette = c('white',.color1, .color2), 
+                 domain = c(min(.accuracy$mape)-.round_num,
+                            max(.accuracy$mape)+.round_num)
+               )) %>% 
+    data_color(columns = mase,
+               fn = scales::col_numeric(
+                 reverse = TRUE,
+                 palette = c('white',.color1, .color2 ), 
+                 domain = c(min(.accuracy$mase)-.round_num,
+                            max(.accuracy$mase)+.round_num)
+               )) %>% 
+    data_color(columns = smape,
+               fn = scales::col_numeric(
+                 reverse = TRUE,
+                 palette = c('white',.color1, .color2), 
+                 domain = c(min(.accuracy$smape)-.round_num,
+                            max(.accuracy$smape)+.round_num)
+               )) %>% 
+    data_color(columns = rmse,
+               fn = scales::col_numeric(
+                 reverse = TRUE,
+                 palette = c('white',.color1, .color2), 
+                 domain = c(min(.accuracy$rmse)-.round_num,
+                            max(.accuracy$rmse)+.round_num)
+               )) %>% 
+    data_color(columns = rsq,
+               fn = scales::col_numeric(
+                 reverse = FALSE,
+                 palette = c('white',.color1, .color2), 
+                 domain = c(min(.accuracy$rsq)-.round_num,
+                            max(.accuracy$rsq)+.round_num)
+               )) 
+  
+}
+```
+
+Invocando la función se obtiene la **tabla**:
+
+```{r}
+#| label: transport-accuracy
+#| code-fold: false
+accuracy_table(calibration_table_transporte %>% 
+                 modeltime_accuracy(), 
+               .subtitle = 'Estación Avellaneda')
+```
+
+## Forecasting
+
+🔹Finalmente se visualizan los valores predichos 🔮 por los modelos que mejor performaron contra los valores observados. [Los mejores modelos en función del MAE fueron: **NNAR** y **MARS (Earth)**.]{.ul} En este caso, el **NNAR** 🥇 es el mejor modelo considerando cualquiera de las métricas. Sin embargo, pueden existir casos en donde el mejor modelo en función de cierta métrica no sea el mismo si se considerara otra métrica de evaluación.
+
+```{r}
+#| label: transport-forecast
+#| code-fold: false
+forecast_transporte <- calibration_table_transporte %>%
+  filter(.model_id %in% c(4,5)) %>%
+  modeltime_forecast(
+    new_data    = testing(splits_transporte),
+    actual_data = df_avellaneda_model
+  )
+```
+
+👀 Finalmente se presenta el forecast contra el valor observado en la partición de evaluación.
+
+### Visualización de las predicciones
+
+🔹En el período de evaluación podemos observar más claramente qué forecast se ajusta mejor a los datos que el modelo no ha visto para el entrenamiento.
+
+::: {.panel-tabset}
+#### Visualizar todo el período
+
+```{r}
+#| label: transport-forecast-full
+forecast_transporte %>% 
+  plot_modeltime_forecast(
+    .legend_max_width = 30, 
+    .interactive      = FALSE,
+    .conf_interval_alpha = 0.2, 
+    .line_size=0.2
+    )
+```
+
+#### Visualizar solo período de test
+
+```{r}
+#| label: transport-forecast-test
+calibration_table_transporte %>%
+  filter(.model_id %in% c(4,5)) %>%
+  modeltime_forecast(
+    new_data    = df_avellaneda_model %>%
+      filter(date >= min(testing(splits_transporte)$date)) %>%
+      mutate(value = NA),
+    actual_data = df_avellaneda_model %>%
+      filter(date >= min(testing(splits_transporte)$date)) 
+  ) %>% 
+  plot_modeltime_forecast(
+    .legend_max_width = 30, 
+    .interactive      = FALSE,
+    .conf_interval_alpha = 0.2, 
+    .line_size=0.5
+    )
+```
+:::
+
+## Recalibración del modelo
+
+Se reajusta el **modelo NNAR** 🚀 para todo el dataframe [(2009-2019)]{.ul}:
+
+```{r}
+#| label: transport-refit
+#| eval: !expr falta_modelo("refit_tbl_transporte")
+#| code-fold: false
+refit_tbl_transporte <- calibration_table_transporte %>%
+  filter(.model_id %in% c(5)) %>% 
+  modeltime_refit(data = df_avellaneda_model)
+```
+
+```{r}
+#| label: cache-transport-refit
+#| include: false
+cargar_o_guardar("refit_tbl_transporte")
+```
+
+🔹Con este modelo es posible realizar el **forecast para 2020** 🧙 Esto permite entender cómo hubiera sido el flujo vehicular de medios de transporte Livianos en el peaje Avellaneda de no haber existido pandemia.
+
+```{r}
+#| label: transport-forecast-2020
+#| code-fold: false
+forecast_transporte <- refit_tbl_transporte %>% 
+  modeltime_forecast(
+    actual_data = df_avellaneda,
+    h='1 years'
+  )
+```
+
+Se visualiza el forecast del [mejor modelo]{.ul}.
+
+```{r}
+#| label: transport-forecast-2020-plot
+forecast_transporte %>% 
+  plot_modeltime_forecast(
+    .legend_max_width    = 30, 
+    .interactive         = FALSE,
+    .conf_interval_alpha = 0.2, 
+    .line_size           = 0.2, 
+  )
+```
+
+# Bien, pero.... ¿Es posible ajustar múltiples modelos a múltiples series de tiempo? 💡
+
+```{r}
+#| label: gif-multiple-series
+#| echo: false
+#| out-width: "50%"
+#| fig-align: center
+knitr::include_graphics("https://media1.tenor.com/images/9ffc39a3237c8a6aa8de35986214b98a/tenor.gif?itemid=10856606")
+```
+
+🔹En este punto se quiere analizar la posibilidad de **especificar múltiples modelos y ajustarlos a diversas series [(series individuales, no datos de panel)]{.ul}** 💡 para comprender [cuál es el modelo más adecuado para cada serie]{.ul}. Primero se realiza un breve análisis exploratorio del grupo de series a proyectar y luego se procede a entrenar los modelos.
+
+## Datos 📊
+
+🔎 El **EMAE** es un indicador que refleja la **evolución mensual de la actividad económica del conjunto de los sectores productivos a nivel nacional para Argentina**, además permite anticipar las tasas de variación del producto interno bruto (PIB) trimestral. Para mayor detalle consultar [detalles técnicos EMAE](https://www.indec.gob.ar/indec/web/Nivel4-Tema-3-9-48).
+
+🔌 Se obtuvieron datos de todas las series de EMAE sectorial, desde Enero 2004 hasta Octubre 2020, mediante la [API de Series de Tiempo (Argentina)](https://datosgobar.github.io/series-tiempo-ar-api/)
+
+🔹 En este caso se entrenan [**múltiples modelos en múltiples series**]{.ul}, **intentando comprender [por qué ciertos modelos se comportan mejor en cierto tipo de series]{.ul}.** Es por ello que se decidió utilizar datos mensuales de EMAE ya que parecía más intuitivo para entender los modelos y observar las diferentes proyecciones.
+
+A continuación se detalla brevemente cómo obtener estos datos:
+
+1.  ✅ Obtenemos las series correspondientes a EMAE:
+
+```{r}
+#| label: emae-metadata
+#| eval: false
+# Dataset con todas las series disponibles: 
+url <- "https://apis.datos.gob.ar/series/api/dump/series-tiempo-metadatos.csv"
+
+series <- read.csv(url) %>%
+  
+  # Filtro por series EMAE que llegan hasta Octubre 2020
+  filter(str_detect(serie_descripcion, "EMAE"),
+         series$serie_indice_final=='2020-10-01',
+         distribucion_id=='11.3') %>%
+  
+  # Transformación en el título de la serie
+  mutate(serie_titulo = gsub("_"," ", serie_titulo)) %>%
+  
+  # Selección de variables relevantes
+  select(serie_id, sector = serie_titulo)
+```
+
+2.  ✅ Obtenemos los datos correspondientes a estas series:
+
+```{r}
+#| label: emae-download
+#| eval: false
+df_emae <- data.frame()
+
+for (i in series$serie_id){
+  
+  # Se leen los datos correspondientes a una de las series
+  temp = read.csv(url(paste0("https://apis.datos.gob.ar/series/api/series/?ids=",
+                             i,"&limit=5000&&format=csv")))
+  
+  # Se define el sector correctamente
+  sector = gsub("_", " ", names(temp)[2])
+  
+  # Se colocan los nombres del df para la serie
+  names(temp)=c('date','value')
+  
+  # Fecha en formato correcto
+  temp = temp %>% mutate(date=as.Date(date))
+  
+  # Se unen los datos
+  df_emae = bind_rows(df_emae,temp)
+  
+}
+```
+
+3.  ✅ Algunas modificaciones en los nombres de los sectores:
+
+```{r}
+#| label: emae-rename-sectors
+#| eval: false
+df_emae <- df_emae %>% mutate(
+  
+    date = as.Date(date), 
+    
+    # Renombramiento de sectores 
+    sector = case_when(
+      sector=="comercio mayorista minorista reparaciones" ~ "Comercio",
+      sector=='ensenianza'~"Enseñanza",
+      sector=='transporte comunicaciones'~'Transporte y comunicaciones',
+      sector=='servicios sociales salud'~'Servicios sociales/Salud',
+      sector=='impuestos netos subsidios'~'Impuestos netos',
+      sector=="intermediacion financiera"~ 'Sector financiero',
+      sector=='explotacion minas canteras'~'Minería',
+      sector=='electricidad gas agua'~'Electricidad/Gas/Agua',
+      sector=='hoteles restaurantes'~'Hoteles/Restaurantes',
+      sector=='actividades inmobiliarias empresariales alquiler'~'Inmobiliarias',
+      sector=='otras actividades servicios comunitarias sociales personales'~
+        'Otras actividades',
+      sector=='pesca'~'Pesca',
+      sector=="industria manufacturera"~'Industria manufacturera',
+      sector=='construccion'~'Construcción',
+      sector=='admin publica planes seguridad social afiliacion obligatoria'~
+        'Administración pública',
+      sector=='agricultura ganaderia caza silvicultura'~
+        "Agro/Ganadería/Caza/Silvicultura",
+      TRUE~''
+)) 
+```
+
+🔹 Sin embargo, no es necesario replicar los 3 pasos anteriores para obtener estos mismos datos, ya que se almacenaron en el paquete [**sknifedatar**]{.ul} y se puede acceder a ellos de la siguiente forma:
+
+```{r}
+#| label: load-emae
+#| code-fold: false
+df_emae <- sknifedatar::emae_series
+```
+
+```{r}
+#| label: table-emae
+df_emae %>% mutate(value=round(value,2)) %>% head(5) %>% gt() %>% 
+  tab_header('Estimador Mensual de Actividad Económica (EMAE)')
+```
+
+🔹 Primero se realiza un breve **análisis exploratorio** de los datos para entender mejor las series. Se realiza el análisis filtrando los datos para considerar los meses previos a la pandemia.
+
+```{r}
+#| label: pre-pandemic-date
+#| code-fold: false
+FECHA = '2020-02-01' # máxima fecha para partición en train test (último mes pre pandemia)
+```
+
+Las 16 actividades que se consideran tienen distintas características en términos de **estacionalidad, tendencia y autocorrelación**.
+
+## Descomposición de series temporales
+
+```{r}
+#| label: stl-plots
+#| echo: false
+headers_transporte <- unique(df_emae$sector)
+g_descomposicion = list()
+for (i in 1:length(headers_transporte)) {
+  g_descomposicion[[i]]= df_emae %>% 
+  filter(sector==headers_transporte[i], 
+         date <= FECHA) %>% 
+  group_by(sector) %>% 
+  plot_stl_diagnostics(
+    date, value,
+    .frequency = "auto", .trend = "auto",
+    .feature_set = c("observed", "season", "trend", "remainder"),
+    .interactive = FALSE)
+}
+```
+
+Los siguientes **gráficos** 📈 muestran la descomposición de cada serie en **tendencia, estacionalidad y resto**:
+
+$observed_{t} = season_{t} + trend_{t} + remainder_{t}$
+
+📝 Se dejó un ajuste automático para el cálculo de la frecuencia de estacionalidad para cada serie en función del formato de la variable de fecha. Queda definida una frecuencia de 12 observaciones por año (es decir, se evalúa [**estacionalidad a lo largo del año**]{.ul}).
+
+👀 Notar que algunas series presentan un fuerte componente tendencial como es el caso de Enseñanza. Además, en el caso de [**Agro se puede ver que los componentes tendencial y estacional difieren en gran magnitud del valor observado**]{.ul} (componente restante) en los casos anómalos detectados anteriormente (por ejemplo, Mayo 2009).
+
+Para realizar la descomposición en alguna de las series se utiliza la siguiente sintaxis:
+
+```{r}
+#| label: stl-example
+#| eval: false
+#| code-fold: false
+df_emae %>% filter(sector == 'Transporte y comunicaciones', date <= FECHA) %>% 
+  group_by(sector) %>% 
+  plot_stl_diagnostics(
+    .date_var=date, 
+    .value=value, 
+    .frequency = 'auto', 
+    .trend = 'auto', 
+    .feature_set = c("observed", "season", "trend", "remainder"),
+    .interactive = FALSE
+  )
+```
+
+::: {.panel-tabset}
+### Transporte y comunicaciones
+
+```{r}
+#| label: stl-transport
+#| echo: false
+#| fig-width: 10
+#| fig-height: 7
+g_descomposicion[[4]]
+```
+
+### Comercio
+
+```{r}
+#| label: stl-trade
+#| echo: false
+#| fig-width: 10
+#| fig-height: 7
+g_descomposicion[[1]]
+```
+
+### Enseñanza
+
+```{r}
+#| label: stl-education
+#| echo: false
+#| fig-width: 10
+#| fig-height: 7
+g_descomposicion[[2]]
+```
+
+### Admin pública
+
+```{r}
+#| label: stl-public-admin
+#| echo: false
+#| fig-width: 10
+#| fig-height: 7
+g_descomposicion[[3]]
+```
+
+### Servicios sociales/Salud
+
+```{r}
+#| label: stl-health
+#| echo: false
+#| fig-width: 10
+#| fig-height: 7
+g_descomposicion[[5]]
+```
+
+### Impuestos netos
+
+```{r}
+#| label: stl-taxes
+#| echo: false
+#| fig-width: 10
+#| fig-height: 7
+g_descomposicion[[6]]
+```
+
+### Sector financiero
+
+```{r}
+#| label: stl-finance
+#| echo: false
+#| fig-width: 10
+#| fig-height: 7
+g_descomposicion[[7]]
+```
+
+### Minería
+
+```{r}
+#| label: stl-mining
+#| echo: false
+#| fig-width: 10
+#| fig-height: 7
+g_descomposicion[[8]]
+```
+
+### Agro/Ganadería/Caza/Silvicultura
+
+```{r}
+#| label: stl-agriculture
+#| echo: false
+#| fig-width: 10
+#| fig-height: 7
+g_descomposicion[[9]]
+```
+
+### Elec/Gas/Agua
+
+```{r}
+#| label: stl-utilities
+#| echo: false
+#| fig-width: 10
+#| fig-height: 7
+g_descomposicion[[10]]
+```
+
+### Hoteles/Rest
+
+```{r}
+#| label: stl-hotels
+#| echo: false
+#| fig-width: 10
+#| fig-height: 7
+g_descomposicion[[11]]
+```
+
+### Inmobiliarias
+
+```{r}
+#| label: stl-real-estate
+#| echo: false
+#| fig-width: 10
+#| fig-height: 7
+g_descomposicion[[12]]
+```
+
+### Otras actividades
+
+```{r}
+#| label: stl-other
+#| echo: false
+#| fig-width: 10
+#| fig-height: 7
+g_descomposicion[[13]]
+```
+
+### Pesca
+
+```{r}
+#| label: stl-fishing
+#| echo: false
+#| fig-width: 10
+#| fig-height: 7
+g_descomposicion[[14]]
+```
+
+### Industria Manufacturera
+
+```{r}
+#| label: stl-manufacturing
+#| echo: false
+#| fig-width: 10
+#| fig-height: 7
+g_descomposicion[[15]]
+```
+
+### Construcción
+
+```{r}
+#| label: stl-construction
+#| echo: false
+#| fig-width: 10
+#| fig-height: 7
+g_descomposicion[[16]]
+```
+:::
+
+## Estacionalidad 🏖
+
+En este punto analizamos la **estacionalidad** 📆 en cada serie.
+
+```{r}
+#| label: seasonality-plots
+#| echo: false
+g_estacionalidad <- list()
+for (i in 1:length(headers_transporte)) {
+  g_estacionalidad[[i]]= df_emae %>% 
+    filter(sector==headers_transporte[i], 
+           date <= FECHA) %>%  
+    group_by(sector) %>% 
+    plot_seasonal_diagnostics(date, value, .interactive = FALSE)
+}
+```
+
+Para observar la estacionalidad en alguna de las series se utiliza la siguiente sintaxis:
+
+```{r}
+#| label: seasonality-example
+#| eval: false
+#| code-fold: false
+df_emae %>% 
+    filter(sector=='Transporte y comunicaciones', date <= FECHA) %>%  
+    group_by(sector) %>% 
+    plot_seasonal_diagnostics(date, value, .interactive = FALSE)
+```
+
+::: {.panel-tabset}
+### Transporte y comunicaciones
+
+```{r}
+#| label: seasonality-transport
+#| echo: false
+#| fig-width: 10
+#| fig-height: 7
+g_estacionalidad[[4]]
+```
+
+### Comercio
+
+```{r}
+#| label: seasonality-trade
+#| echo: false
+#| fig-width: 10
+#| fig-height: 7
+g_estacionalidad[[1]]
+```
+
+### Enseñanza
+
+```{r}
+#| label: seasonality-education
+#| echo: false
+#| fig-width: 10
+#| fig-height: 7
+g_estacionalidad[[2]]
+```
+
+### Admin pública
+
+```{r}
+#| label: seasonality-public-admin
+#| echo: false
+#| fig-width: 10
+#| fig-height: 7
+g_estacionalidad[[3]]
+```
+
+### Servicios sociales/Salud
+
+```{r}
+#| label: seasonality-health
+#| echo: false
+#| fig-width: 10
+#| fig-height: 7
+g_estacionalidad[[5]]
+```
+
+### Impuestos netos
+
+```{r}
+#| label: seasonality-taxes
+#| echo: false
+#| fig-width: 10
+#| fig-height: 7
+g_estacionalidad[[6]]
+```
+
+### Sector financiero
+
+```{r}
+#| label: seasonality-finance
+#| echo: false
+#| fig-width: 10
+#| fig-height: 7
+g_estacionalidad[[7]]
+```
+
+### Minería
+
+```{r}
+#| label: seasonality-mining
+#| echo: false
+#| fig-width: 10
+#| fig-height: 7
+g_estacionalidad[[8]]
+```
+
+### Agro/Ganadería/Caza/Silvicultura
+
+```{r}
+#| label: seasonality-agriculture
+#| echo: false
+#| fig-width: 10
+#| fig-height: 7
+g_estacionalidad[[9]]
+```
+
+### Elec/Gas/Agua
+
+```{r}
+#| label: seasonality-utilities
+#| echo: false
+#| fig-width: 10
+#| fig-height: 7
+g_estacionalidad[[10]]
+```
+
+### Hoteles/Rest
+
+```{r}
+#| label: seasonality-hotels
+#| echo: false
+#| fig-width: 10
+#| fig-height: 7
+g_estacionalidad[[11]]
+```
+
+### Inmobiliarias
+
+```{r}
+#| label: seasonality-real-estate
+#| echo: false
+#| fig-width: 10
+#| fig-height: 7
+g_estacionalidad[[12]]
+```
+
+### Otras actividades
+
+```{r}
+#| label: seasonality-other
+#| echo: false
+#| fig-width: 10
+#| fig-height: 7
+g_estacionalidad[[13]]
+```
+
+### Pesca
+
+```{r}
+#| label: seasonality-fishing
+#| echo: false
+#| fig-width: 10
+#| fig-height: 7
+g_estacionalidad[[14]]
+```
+
+### Industria Manufacturera
+
+```{r}
+#| label: seasonality-manufacturing
+#| echo: false
+#| fig-width: 10
+#| fig-height: 7
+g_estacionalidad[[15]]
+```
+
+### Construcción
+
+```{r}
+#| label: seasonality-construction
+#| echo: false
+#| fig-width: 10
+#| fig-height: 7
+g_estacionalidad[[16]]
+```
+:::
+
+## Autocorrelación y Autocorrelación parcial
+
+🔍 La **función de autocorrelación** (**ACF** o autocorrelation function) mide la relación lineal entre una variable temporal y sus rezagos[^6].
+
+[^6]: [Applied Time Series Analysis for Fisheries and Environmental Sciences](https://atsa-es.github.io/atsa-labs/sec-tslab-correlation-within-and-among-time-series.html)
+
+$r_t = Corr(y_{t}, y_{t-1})$, donde $t \in [1,T]$
+
+🔍 La **función de autocorrelación parcial** (**PACF**, o partial autocorrelation function) mide la correlación de una variable temporal y sus rezagos, removiendo el efecto de otros rezagos más recientes.
+
+$v_t = \begin{cases} \ Corr(y_0,y_1) = r_1 & t=1 \\ Corr(y_0 - y_0^{t-1},y_{t}-y_t^{t-1}) & t>=2 \\ \end{cases}$
+
+Algunas series son no estacionarias.
+
+```{r}
+#| label: acf-plots
+#| echo: false
+g_acf <- list()
+for (i in 1:length(headers_transporte)) {
+  g_acf[[i]]= df_emae %>% 
+    filter(sector==headers_transporte[i], 
+           date <= FECHA) %>%  
+    group_by(sector) %>% 
+    plot_acf_diagnostics(date, value, 
+                .show_white_noise_bars = TRUE,
+                .white_noise_line_color = 'red',
+                .white_noise_line_type = 2,
+                .line_size=0.5,
+                .point_size=1.5,
+                .interactive = FALSE)
+}
+```
+
+🔹Para realizar la evaluación de autocorrelación en alguna de las series se utiliza la siguiente sintaxis:
+
+```{r}
+#| label: acf-example
+#| eval: false
+#| code-fold: false
+df_emae %>% filter(sector=='Transporte y comunicaciones', date <= FECHA) %>%  
+    group_by(sector) %>% 
+    plot_acf_diagnostics(date, value, 
+                .show_white_noise_bars = TRUE,
+                .white_noise_line_color = 'red',
+                .white_noise_line_type = 2,
+                .line_size=0.5,
+                .point_size=1.5,
+                .interactive = FALSE)
+```
+
+::: {.panel-tabset}
+### Transporte
+
+```{r}
+#| label: acf-transport
+#| echo: false
+#| fig-width: 10
+#| fig-height: 7
+g_acf[[4]]
+```
+
+### Comercio
+
+```{r}
+#| label: acf-trade
+#| echo: false
+#| fig-width: 10
+#| fig-height: 7
+g_acf[[1]]
+```
+
+### Enseñanza
+
+```{r}
+#| label: acf-education
+#| echo: false
+#| fig-width: 10
+#| fig-height: 7
+g_acf[[2]]
+```
+
+### Administración pública
+
+```{r}
+#| label: acf-public-admin
+#| echo: false
+#| fig-width: 10
+#| fig-height: 7
+g_acf[[3]]
+```
+
+### Servicios sociales/Salud
+
+```{r}
+#| label: acf-health
+#| echo: false
+#| fig-width: 10
+#| fig-height: 7
+g_acf[[5]]
+```
+
+### Impuestos netos
+
+```{r}
+#| label: acf-taxes
+#| echo: false
+#| fig-width: 10
+#| fig-height: 7
+g_acf[[6]]
+```
+
+### Sector financiero
+
+```{r}
+#| label: acf-finance
+#| echo: false
+#| fig-width: 10
+#| fig-height: 7
+g_acf[[7]]
+```
+
+### Minería
+
+```{r}
+#| label: acf-mining
+#| echo: false
+#| fig-width: 10
+#| fig-height: 7
+g_acf[[8]]
+```
+
+### Agro/Ganadería/Caza/Silvicultura
+
+```{r}
+#| label: acf-agriculture
+#| echo: false
+#| fig-width: 10
+#| fig-height: 7
+g_acf[[9]]
+```
+
+### Elec/Gas/Agua
+
+```{r}
+#| label: acf-utilities
+#| echo: false
+#| fig-width: 10
+#| fig-height: 7
+g_acf[[10]]
+```
+
+### Hoteles/Rest
+
+```{r}
+#| label: acf-hotels
+#| echo: false
+#| fig-width: 10
+#| fig-height: 7
+g_acf[[11]]
+```
+
+### Inmobiliarias
+
+```{r}
+#| label: acf-real-estate
+#| echo: false
+#| fig-width: 10
+#| fig-height: 7
+g_acf[[12]]
+```
+
+### Otras actividades
+
+```{r}
+#| label: acf-other
+#| echo: false
+#| fig-width: 10
+#| fig-height: 7
+g_acf[[13]]
+```
+
+### Pesca
+
+```{r}
+#| label: acf-fishing
+#| echo: false
+#| fig-width: 10
+#| fig-height: 7
+g_acf[[14]]
+```
+
+### Industria Manufacturera
+
+```{r}
+#| label: acf-manufacturing
+#| echo: false
+#| fig-width: 10
+#| fig-height: 7
+g_acf[[15]]
+```
+
+### Construcción
+
+```{r}
+#| label: acf-construction
+#| echo: false
+#| fig-width: 10
+#| fig-height: 7
+g_acf[[16]]
+```
+:::
+
+## Detección de anomalías 🔍
+
+```{r}
+#| label: meme-outliers
+#| echo: false
+#| out-width: "70%"
+#| fig-align: center
+knitr::include_graphics("data/memes/outliers.jpg")
+```
+
+🔷 El paquete [**timetk**]{.ul}[^7] permite detectar anomalías en series temporales con 2 pasos:
+
+[^7]: @timetk
+
+-   **Removiendo la tendencia y estacionalidad (STL decomposition):** las frecuencias para el cálculo de la estacionalidad y la tendencia fueron definidas automáticamente en función del formato de la variable temporal. En este caso, 12 observaciones para la estacionalidad (estacionalidad mensual) y 60 observaciones para la tendencia (5 años).
+
+-   **Detección de anomalías en lo restante**
+
+Se define que se muestre un máximo de anomalías del 5% en los datos.
+
+```{r}
+#| label: anomaly-plots
+#| code-fold: false
+#| fig-width: 10
+#| fig-height: 15
+#| column: page-right
+df_emae %>%
+  group_by(sector) %>%
+  plot_anomaly_diagnostics(
+    date,
+    value,
+    .facet_ncol = 2,
+    .max_anomalies = 0.05,
+    .facet_scales = 'free_y',
+    .message = TRUE,
+    .line_size = 0.7,
+    .anom_size = 1,
+    .interactive = FALSE
+  ) 
+```
+
+👀 En casi todos los sectores se observa que **los meses de pandemia fueron valores atípicos** en función de la definición de anomalías definida anteriormente. [**Un caso especial es el del sector Agro, donde la pandemia pareciera no haber afectado la actividad**]{.ul}. En esta serie se observan valores anómalos en años anteriores.
+
+```{r}
+#| label: meme-outliers-2
+#| echo: false
+#| out-width: "70%"
+#| fig-align: center
+knitr::include_graphics("data/memes/outliers-2.png")
+```
+
+Considerando a la pandemia como un evento que en general modificó el EMAE sectorial, se proyecta cómo hubiera sido el estimador mensual de actividad en cada sector de no haber existido pandemia 🧐.
+
+## Modelos 🚀
+
+Para evaluar los modelos en conjunto, se genera una tabla de todos los modelos mediante la función **modeltime_multifit()** 🤙🏼 del paquete [**sknifedatar**]{.ul}. Esta función permite ajustar múltiples modelos a múltiples series.
+
+```{=html}
+<video src="data/videos/modeltime_multifit.mp4" autoplay loop muted playsinline controls style="width: 100%;" aria-label="Funcionamiento de modeltime_multifit sobre múltiples series"></video>
+```
+
+🔹Se considera una [**partición de las series temporales**]{.ul} ➗ en [**85% para entrenamiento y los últimos 15% de los datos para test**]{.ul}. Tal como en el caso del peaje Avellaneda, la partición se realiza sobre datos previos a la pandemia, en este caso, datos previos a Febrero 2020.
+
+Inicialmente, se define un **dataframe anidado** que incluye [una fila por sector]{.ul}:
+
+```{r}
+#| label: nest-emae
+#| code-fold: false
+df_emae_modelo <- df_emae %>% 
+  filter(date<=FECHA)
+
+nested_df_emae = df_emae_modelo %>% 
+  nest(nested_column=-sector)
+```
+
+Se definen las 🌮 **recetas** de transformación de variables:
+
+```{r}
+#| label: emae-recipes
+#| code-fold: false
+receta_emae_1 = recipe(value ~ ., data = df_emae %>% select(-sector)) %>%
+    step_date(date, features = c("month", "quarter", "year"), ordinal = TRUE)
+
+receta_emae_2 = receta_emae_1 %>% 
+  step_mutate(date_num = as.numeric(date)) %>%
+  step_rm(date) %>% 
+  step_dummy(date_month)
+```
+
+🔹A continuación **se definen los modelos 🚀** en la misma forma que en el caso de Avellaneda, solo que de momento no los entrenamos:
+
+-   [x] Auto ARIMA
+
+-   [x] Auto ARIMA Boosted
+
+-   [x] Seasonal regression
+
+-   [x] Prophet
+
+-   [x] Prophet con xgboost
+
+-   [x] NNETAR
+
+-   [x] MARS
+
+-   [x] Elastic Net
+
+-   [x] Xgboost
+
+```{r}
+#| label: emae-models
+# Modelo Auto-ARIMA
+m_arima_emae = arima_reg() %>% 
+  set_engine('auto_arima') 
+
+# Modelo ARIMA boosted
+m_arima_boosted_emae <- workflow() %>% 
+  add_recipe(receta_emae_1) %>% 
+  add_model(
+    arima_boost() %>%
+      set_engine(engine = "auto_arima_xgboost")
+  )
+
+# Modelo seasonal
+m_seasonal_emae <- seasonal_reg() %>%
+  set_engine("stlm_arima")
+
+# Modelo Prophet
+m_prophet_emae <- prophet_reg() %>%
+  set_engine("prophet")
+
+# Modelo prophet boosted
+m_prophet_boost_emae <- workflow() %>% 
+  add_recipe(receta_emae_1) %>% 
+  add_model(
+    prophet_boost(mode='regression') %>%
+      set_engine("prophet_xgboost")
+  ) 
+
+# Modelo NNetar
+m_nnetar_emae <- workflow() %>%
+  add_recipe(receta_emae_1) %>% 
+  add_model(
+    nnetar_reg() %>%
+      set_engine("nnetar")
+  ) 
+
+# Modelo MARS
+m_mars_emae <- workflow() %>%
+  add_recipe(receta_emae_2) %>%
+  add_model(
+    mars(mode = "regression") %>%
+      set_engine("earth") 
+  )
+
+# Modelo Elastic net
+m_glmnet_emae <- workflow() %>%
+  add_recipe(receta_emae_2) %>%
+  add_model(
+    linear_reg(penalty = 0.01, mixture = 0.1) %>%
+      set_engine("glmnet")
+    )
+
+# Modelo Xgboost
+m_xgboost_emae <- workflow() %>%
+  add_recipe(receta_emae_2) %>%
+  add_model(
+    boost_tree(mode = "regression") %>%
+      set_engine("xgboost")
+    )
+```
+
+🔹Se considera una partición de 85% para train y 15% para evaluación.
+
+```{r}
+#| label: split-proportion
+#| code-fold: false
+SPLIT_PROP_EMAE=0.85
+```
+
+🔹 Luego de tener especificados los modelos, se utiliza la función **modeltime_multifit()** para entrenarlos sobre cada serie. Esta función toma como inputs el dataframe anidado de las series de EMAE sectorial generado anteriormente y la proporción de la partición.
+
+👉🏻 [**Al final de la función, se pueden incluir tantos modelos como sean necesarios**]{.ul}🕺. Los modelos pueden ser workflows o modelos provenientes del paquete [**parsnip**]{.ul}.
+
+```{r}
+#| label: emae-multifit
+#| eval: !expr falta_modelo("model_table_emae")
+#| code-fold: false
+set.seed(123)
+
+model_table_emae <- modeltime_multifit(
+  serie = nested_df_emae,
+  .prop = SPLIT_PROP_EMAE,
+  m_arima_boosted_emae,
+  m_seasonal_emae,
+  m_prophet_boost_emae,
+  m_nnetar_emae,
+  m_mars_emae,
+  m_glmnet_emae,
+  m_xgboost_emae
+) 
+```
+
+```{r}
+#| label: cache-emae-multifit
+#| include: false
+cargar_o_guardar("model_table_emae")
+```
+
+🔹 [**El output de la función es una lista con dos elementos**]{.ul}, se pueden consultar ambos elementos mediante el símbolo **"\$"** luego del nombre de la variable donde fue asignada la función. **El primer componente se llama "table_time"**, puede consultarse con la siguiente sintaxis:
+
+```{r}
+#| label: emae-table-time
+#| echo: false
+model_table_emae$table_time %>% rmarkdown::paged_table(list(rows.print = 6))
+```
+
+🔹 Las dos primeras columnas identifican el nombre y los datos de las series, [**posteriormente se genera automáticamente una columna para cada modelo especificado**]{.ul}, donde los modelos ya están entrenados sobre la partición de train de las series 💪. Por ejemplo, podemos consultar el modelo **"m_seasonal_emae"** ajustado sobre la serie de Comercio:
+
+```{r}
+#| label: emae-seasonal-model
+#| code-fold: false
+model_table_emae$table_time$m_seasonal_emae[[1]]
+```
+
+🔹 Se observan los parámetros del modelo ajustado. A través de la flecha "\>" a la derecha del encabezado de la tabla, se puede navegar para consultar el resto de las columnas. La penúltima columna llamada [**"nested_model" guarda todos los objetos ajustados sobre cada serie**]{.ul}, por ejemplo para la serie de Comercio:
+
+```{r}
+#| label: emae-nested-model
+#| code-fold: false
+model_table_emae$table_time$nested_model[[1]]
+```
+
+🔹 El segundo elemento de la salida de la función se llama **"models_accuracy"**, [**almacena las métricas de ajuste sobre la partición de test de cada modelo sobre cada serie**]{.ul}. A continuación se evalúa este elemento. 
+
+## Evaluación de modelos 🧪
+
+🔹A continuación se muestran las [**métricas de evaluación correspondientes a cada uno de los modelos entrenados para cada una de las series**.]{.ul} Se puede observar que hay ciertos modelos que performan mejor en ciertas series, mientras otros modelos performaron mejor en otras.
+
+```{r}
+#| label: emae-metrics
+g_metrics_emae <- list()
+for (i in 1:length(headers_transporte)){
+  
+  temp <- model_table_emae$models_accuracy %>% 
+    mutate(rsq = ifelse(is.na(rsq),0,rsq)) %>% 
+    filter(name_serie == headers_transporte[i]) %>% 
+    select(-name_serie)
+  
+  g_metrics_emae[[i]] <- accuracy_table(
+    .accuracy = temp, 
+    .subtitle = headers_transporte[i])
+}
+```
+
+::: {.panel-tabset}
+### Transporte
+
+```{r}
+#| label: metrics-transport
+#| echo: false
+g_metrics_emae[[4]]
+```
+
+### Comercio
+
+```{r}
+#| label: metrics-trade
+#| echo: false
+g_metrics_emae[[1]]
+```
+
+### Enseñanza
+
+```{r}
+#| label: metrics-education
+#| echo: false
+g_metrics_emae[[2]]
+```
+
+### Admin pública
+
+```{r}
+#| label: metrics-public-admin
+#| echo: false
+g_metrics_emae[[3]]
+```
+
+### Serv sociales/Salud
+
+```{r}
+#| label: metrics-health
+#| echo: false
+g_metrics_emae[[5]]
+```
+
+### Impuestos netos
+
+```{r}
+#| label: metrics-taxes
+#| echo: false
+g_metrics_emae[[6]]
+```
+
+### Sect financiero
+
+```{r}
+#| label: metrics-finance
+#| echo: false
+g_metrics_emae[[7]]
+```
+
+### Minería
+
+```{r}
+#| label: metrics-mining
+#| echo: false
+g_metrics_emae[[8]]
+```
+
+### Agro/Ganadería/Caza/Silvicultura
+
+```{r}
+#| label: metrics-agriculture
+#| echo: false
+g_metrics_emae[[9]]
+```
+
+### Elec/Gas/Agua
+
+```{r}
+#| label: metrics-utilities
+#| echo: false
+g_metrics_emae[[10]]
+```
+
+### Hoteles/Rest
+
+```{r}
+#| label: metrics-hotels
+#| echo: false
+g_metrics_emae[[11]]
+```
+
+### Inmobiliarias
+
+```{r}
+#| label: metrics-real-estate
+#| echo: false
+g_metrics_emae[[12]]
+```
+
+### Otras actividades
+
+```{r}
+#| label: metrics-other
+#| echo: false
+g_metrics_emae[[13]]
+```
+
+### Pesca
+
+```{r}
+#| label: metrics-fishing
+#| echo: false
+g_metrics_emae[[14]]
+```
+
+### Industria Manufacturera
+
+```{r}
+#| label: metrics-manufacturing
+#| echo: false
+g_metrics_emae[[15]]
+```
+
+### Construcción
+
+```{r}
+#| label: metrics-construction
+#| echo: false
+g_metrics_emae[[16]]
+```
+:::
+
+⚠ [**Notar que en la mayoría de los modelos ARIMA, el término de integración es 1**.]{.ul} Esto se debe a que la mayoría de las series no son estacionarias. En el caso de 🌱 Agro, el término de integración es 0 y esto se debe a que es una serie estacionaria con lo cual no se requiere ningún tipo de transformación para convertirla en estacionaria.
+
+🔹 Para las proyecciones se utiliza la función ✨**modeltime_multiforecast** ✨**,** también incluida en el paquete [**sknifedatar**]{.ul}. Esta función permite tomar los múltiples modelos ajustados y realizar un forecast sobre las particiones de test de cada serie.
+
+```{r}
+#| label: emae-multiforecast
+#| code-fold: false
+forecast_emae <- modeltime_multiforecast(
+  model_table_emae$table_time,
+  .prop = SPLIT_PROP_EMAE
+)
+```
+
+Visualmente 🔭 se observa lo mismo que en las métricas, **ciertos modelos ajustan mejor a ciertas series.**
+
+```{r}
+#| label: emae-forecast-plot
+#| echo: false
+#| fig-width: 10
+#| fig-height: 15
+#| column: page-right
+forecast_emae %>% 
+  select(sector, nested_forecast) %>% 
+  unnest(nested_forecast) %>% 
+  group_by(sector) %>% 
+  plot_modeltime_forecast(
+    .legend_max_width = 12,
+    .facet_ncol = 2, 
+    .line_size = 0.5,
+    .interactive = FALSE,
+    .facet_scales = 'free_y',
+    .title='Proyecciones')
+```
+
+## Selección del mejor modelo 🥇
+
+🔹Se selecciona el **mejor modelo en función de una de las métricas 🏆** (en este caso se considera el error cuadrático medio, o [rmse]{.ul}). Para ello, se utiliza la función **modeltime_multibestmodel()**, incluida en el paquete [**sknifedatar.**]{.ul}
+
+```{r}
+#| label: best-model
+#| code-fold: false
+best_model_emae <- modeltime_multibestmodel(
+    .table = model_table_emae$table_time,
+    .metric = "rmse",
+    .minimize = TRUE,
+    .forecast = FALSE
+  )
+```
+
+🔹 Mediante la función **modeltime_multirefit(),** de [**sknifedatar**]{.ul} se entrena el [mejor modelo para cada serie]{.ul}, utilizando todos los datos disponibles pre-pandemia.
+
+```{r}
+#| label: refit-best-model
+#| eval: !expr falta_modelo("model_refit_emae")
+#| code-fold: false
+set.seed(123)
+
+model_refit_emae <- modeltime_multirefit(best_model_emae)
+```
+
+```{r}
+#| label: cache-refit-best-model
+#| include: false
+cargar_o_guardar("model_refit_emae")
+```
+
+Se unen los **datos de la tabla original**:
+
+```{r}
+#| label: join-actual-data
+#| code-fold: false
+model_refit_emae <- model_refit_emae %>% 
+  bind_cols(df_emae %>% 
+              nest(nested_column=-sector) %>% 
+              select(-sector) %>% 
+              rename(actual_data=nested_column)
+            )
+```
+
+📝 Se realiza el forecast considerando los modelos luego del refit. En este caso, en vez de utilizar la función **modeltime_multiforecast()** se utiliza una función modificada, debido a que se busca predecir a partir de determinada fecha y comparar la predicción contra el valor observado durante la pandemia 😷 . [Este es un caso muy particular y por ello se decidió no incluirlo en el paquete.]{.ul}
+
+```{r}
+#| label: pandemic-forecast-function
+modeltime_multiforecast_pandemia = function(models_table,
+                          .fecha = '2020-02-01', 
+                          .prop = 0.7) {
+  
+    models_table %>% mutate(
+      nested_forecast = pmap(list(calibration, nested_column, actual_data), 
+                             function(calibration, nested_column, actual_data) {
+          calibration %>% modeltime_forecast(
+            new_data = actual_data  %>% filter(date >= .fecha), 
+            actual_data = actual_data
+          ) %>%
+          mutate(
+            .model_details = .model_desc,
+            .model_desc = str_replace_all(.model_desc, "[[:punct:][:digit:][:cntrl:]]", "")
+          ) %>%
+          mutate(.model_desc = ifelse(str_detect(.model_desc, "ARIMA"), "ARIMA", .model_desc))
+        }))
+ 
+}
+```
+
+🔹Aplicando esta función se obtienen las [**proyecciones durante la pandemia 🧙‍♂️**]{.ul}
+
+```{r}
+#| label: pandemic-forecast
+#| code-fold: false
+forecast_best_emae <- modeltime_multiforecast_pandemia(model_refit_emae,
+                                                       .fecha = FECHA,
+                                                       .prop = SPLIT_PROP_EMAE)
+```
+
+🔹 Se visualiza la predicción durante el período de pandemia contra los valores reales. Puede observarse como [**muchas actividades sufrieron de una caída considerable en relación a lo que se esperaría**]{.ul}, mientras que otras actividades como el Agro no se vieron afectadas.
+
+```{r}
+#| label: pandemic-forecast-plot
+#| echo: false
+#| fig-width: 10
+#| fig-height: 15
+#| column: page-right
+forecast_best_emae %>% 
+  select(sector, nested_forecast) %>% 
+  unnest(nested_forecast) %>% 
+  group_by(sector) %>% 
+  plot_modeltime_forecast(
+    .legend_max_width = 12,
+    .facet_ncol = 2, 
+    .line_size = 0.5,
+    .interactive = FALSE,
+    .facet_scales = 'free_y',
+    .title='Proyecciones') 
+```
+
+# Comentarios finales 📝
+
+👉Tradicionalmente, el modelado de series de tiempo en lenguajes de programación como R o python, lleva consigo cientos o miles de líneas de código (for, while, for, while, ... 😭🚫😨).
+
+🔹La filosofía de **datos ordenados en R**, materializada a través del ecosistema de **paquetes tidy** ([**tidyverse**]{.ul}, [**tidymodels**]{.ul}, [**modeltime**]{.ul}), permite manipular y modelar con datos de manera prolija y simple.
+
+📌[**En este post ajustamos múltiples modelos sobre múltiples series de tiempo**]{.ul}. También se hizo un análisis exploratorio previo (descomposición, estacionalidad, autocorrelación, detección de anomalías). [**Todo esto se logró en formato sencillo y metódico**]{.ul}, lo que permite colocar el foco en el análisis y no en el código en sí. Este post forma parte de una serie de artículos enfocados en el modelado de series de tiempo, siguiendo el enfoque de datos ordenados (tidy) del lenguaje R.
+
+Los **próximos artículos 💡** que estamos considerando son los siguientes:
+
+-   Ensambles de modelos 🧶.
+
+-   Ajuste de hiperparámetros ⏳ (cross validation de series temporales)
+
+Esperamos que haya sido de utilidad, gracias por leernos 👏👏👏.
+
+## Contactos ✉
+
+Karina Bartolomé, [Linkedin](https://www.linkedin.com/in/karinabartolome/), [Twitter](https://twitter.com/karbartolome), [Github](https://github.com/karbartolome), [Blogpost](https://karbartolome.github.io/blog/).
+
+Rafael Zambrano, [Linkedin](https://www.linkedin.com/in/rafael-zambrano/), [Twitter](https://twitter.com/rafa_zamr), [Github](https://github.com/rafzamb), [Blogpost](https://rafael-zambrano-blog-ds.netlify.app/).

@@ -11,7 +11,7 @@ a Quarto, con correcciones y sin depender de `distill`.
 
 ✅ Migrado · 🚧 En proceso · ❌ Pendiente
 
-De los 14 posts publicados en el blog anterior, 10 están migrados, 1 está en proceso y 3 están pendientes.
+De los 14 posts publicados en el blog anterior, 12 están migrados, 1 está en proceso y 1 está pendiente.
 
 ### Posts publicados en el blog anterior
 
@@ -20,7 +20,7 @@ De los 14 posts publicados en el blog anterior, 10 están migrados, 1 está en p
 | 2023-01-23 | Probabilidad de sobrevivir al hundimiento del Titanic | `titanic` | [`logistic_titanic`](posts/logistic_titanic/) | ✅ |
 | 2022-12-04 | Transiciones en salarios de egresados universitarios | `markov-salarios` | [`markov_wages`](posts/markov_wages/) | ✅ |
 | 2022-11-29 | Crea tu propio festival | `ggfestival` | [`cluster_spotify`](posts/cluster_spotify/) | ✅ |
-| 2022-09-29 | Formato en tablas Pandas | `tablas-pandas` | | ❌ |
+| 2022-09-29 | Formato en tablas Pandas | `tablas-pandas` | [`pandas_subway`](posts/pandas_subway/) | ✅ |
 | 2022-06-16 | Pipelines en Scikit-Learn | `scikit-pipelines` | [`pipelines_housing`](posts/pipelines_housing/) | 🚧 |
 | 2022-01-15 | Uso del subte en la Ciudad Autónoma de Buenos Aires | `tablas-subte` | [`table_subway`](posts/table_subway/) | ✅ |
 | 2021-07-28 | Análisis multivariado de características de las viviendas, educación y empleo en Argentina | `metodos-multivariados` | [`multivariate_poverty`](posts/multivariate_poverty/) | ✅ |
@@ -28,7 +28,7 @@ De los 14 posts publicados en el blog anterior, 10 están migrados, 1 está en p
 | 2021-06-13 | Tidypandas | `tidypandas` | [`tidypandas`](posts/tidypandas/) | ✅ |
 | 2021-04-25 | Workflowsets in Time Series | `workflowsets-timeseries` | | ❌ |
 | 2021-03-25 | Automagic Tabs in Distill/Rmarkdown files and time series analysis | `AutomagicTabs` | [`tabs_timeseries`](posts/tabs_timeseries/) | ✅ |
-| 2021-03-17 | Múltiples modelos sobre múltiples series de tiempo: Un enfoque Tidy | `seriestemporales` | | ❌ |
+| 2021-03-17 | Múltiples modelos sobre múltiples series de tiempo: Un enfoque Tidy | `seriestemporales` | [`models_timeseries`](posts/models_timeseries/) | ✅ |
 | 2021-01-20 | Utilización de Eco Bicis en CABA | `CalendarPlots` | [`calendar_bikes`](posts/calendar_bikes/) | ✅ |
 | 2021-01-20 | Redes en el comercio internacional | `RedesComerciales` | [`networks_trade`](posts/networks_trade/) | ✅ |
 
