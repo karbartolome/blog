@@ -3,8 +3,7 @@ title: "Formato en tablas Pandas"
 description: |
   Mediante el uso de datos de uso del subte en CABA, se explican distintas funcionalidades de formato de tablas con pandas. Se busca replicar the grammar of tables (gt) en python.
 author:
-  - first_name: "Karina"
-    last_name: "Bartolomé"
+  - name: "Karina Bartolomé"
 date: "2022-09-29"
 image: preview.png
 twitter:
@@ -285,7 +284,7 @@ styled_df
 
 ## Versión inicial
 
-Se construye un dataframe a nivel Línea de subte. Para ello, se agrupa por línea obteniendo la estación más utilizada (moda) y la cantidad de usuarios totales. Se asigna el recorrido de cada línea como una nueva columna. Inicialmente se añaden columnas de la línea duplicadas, estas definen lo que luego serán gráficos.
+Se construye un dataframe a nivel Línea de subte. Para ello, se agrupa por línea obteniendo la estación más utilizada (la de mayor cantidad de pasajeros) y la cantidad de usuarios totales. Se asigna el recorrido de cada línea como una nueva columna. Inicialmente se añaden columnas de la línea duplicadas, estas definen lo que luego serán gráficos.
 
 Se incluirá una columna de % de variación de pasajeros por línea en relación al mes previo (Octubre 2021):
 
@@ -297,13 +296,26 @@ df_pasajeros_mesprevio = (df_oct
 )
 ```
 
+La estación más utilizada de cada línea es la que acumula más pasajeros en el mes:
+
+```{python}
+#| label: find-most-used-station
+df_estacion_mas_usada = (df
+  .groupby(['linea','estacion'], as_index=False)
+  .agg(pax_total = ('pax_total','sum'))
+  .sort_values('pax_total', ascending=False)
+  .drop_duplicates('linea')
+  .rename({'estacion':'Estacion_mas_usada'}, axis=1)
+  [['linea','Estacion_mas_usada']]
+)
+```
+
 ```{python}
 #| label: build-table-data
 datos_tabla = (df 
     .groupby(['linea','color'], as_index=False)
-    .agg(
-        Estacion_mas_usada = ('estacion', pd.Series.mode),
-        pax_total = ('pax_total','sum'))
+    .agg(pax_total = ('pax_total','sum'))
+    .merge(df_estacion_mas_usada, on='linea', how='left')
     .merge(df_pasajeros_mesprevio, on='linea', how='left')
     .assign(
         Usuarios = lambda x: [str(round(i/1000000,2))+'M' for i in x['pax_total']],

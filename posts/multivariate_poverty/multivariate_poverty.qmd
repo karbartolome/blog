@@ -3,8 +3,7 @@ title: 'Análisis multivariado de características de las viviendas, educación 
 description: |
   Se analizan datos departamentales con el objetivo de reducir la dimensionalidad, segmentar en grupos y explicar las diferencias entre los grupos generados.
 author:
-  - first_name: Karina
-    last_name: Bartolomé
+  - name: "Karina Bartolomé"
 date: '2021-07-28'
 image: preview.png
 twitter:

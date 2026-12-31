@@ -3,8 +3,7 @@ title: Crea tu propio festival
 description: |
   Generación de un flyer de un festival a partir de datos de Spotify personales (artistas más escuchados)
 author:
-  - first_name: Karina
-    last_name: Bartolomé
+  - name: "Karina Bartolomé"
 date: '2022-11-29'
 image: preview.png
 twitter:

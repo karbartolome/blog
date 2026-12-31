@@ -3,8 +3,7 @@ title: "Utilización de Eco Bicis en CABA"
 description: |
   Calendar plot para entender cómo fue la utilización durante el 2019
 author:
-  - first_name: "Karina"
-    last_name: "Bartolomé"
+  - name: "Karina Bartolomé"
 date: "2021-01-20"
 image: preview.png
 twitter:

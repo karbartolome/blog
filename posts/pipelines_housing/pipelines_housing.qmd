@@ -3,8 +3,7 @@ title: Pipelines en Scikit-Learn
 description: |
   Predicción de precios de propiedades mediante el uso de pipelines en Scikit-Learn.
 author:
-  - first_name: Karina
-    last_name: Bartolomé
+  - name: "Karina Bartolomé"
 date: 2022-06-16
 aliases:
   - /posts/scikit-pipelines/scikit-pipelines.html

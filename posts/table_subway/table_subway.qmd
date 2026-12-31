@@ -3,8 +3,7 @@ title: "Uso del subte en la Ciudad Autónoma de Buenos Aires"
 description: |
   Mediante el uso de datos de uso del subte en CABA, se explican distintas funcionalidades de los paquetes gt (grammar of tables) y ggplot2 (grammar of graphics).
 author:
-  - first_name: "Karina"
-    last_name: "Bartolomé"
+  - name: "Karina Bartolomé"
     url: https://karbartolome.github.io/blog
 date: "2022-01-15"
 base_url: https://karbartolome.github.io/blog/posts/table_subway/

@@ -3,8 +3,7 @@ title: "Transiciones en salarios de egresados universitarios"
 description: |
   ¿Qué probabilidad tiene un egresado universitario en Argentina de pasar de un salario bajo a uno alto en dos años? Una estimación con cadenas de Markov en R.
 author:
-  - first_name: "Karina"
-    last_name: "Bartolomé"
+  - name: "Karina Bartolomé"
 date: "2022-12-04"
 base_url: https://karbartolome.github.io/blog/posts/markov_wages/markov_wages.html
 image: preview.png

@@ -12,3 +12,17 @@ title-block-banner: true
 ---
 
 
+```{=html}
+<script>
+// Quarto only sorts categories by name: reorder them by post count (ties stay alphabetical).
+document.querySelectorAll('.quarto-listing-category').forEach((panel) => {
+	const count = (el) =>
+		Number(el.querySelector('.quarto-category-count')?.textContent.replace(/\D/g, '') ?? 0);
+	const isAll = (el) => el.dataset.category === '';
+
+	Array.from(panel.querySelectorAll('.category'))
+		.sort((a, b) => isAll(b) - isAll(a) || count(b) - count(a))
+		.forEach((el) => panel.appendChild(el));
+});
+</script>
+```

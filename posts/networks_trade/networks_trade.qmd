@@ -3,8 +3,7 @@ title: "Redes en el comercio internacional"
 description: |
   Aplicación de la teoría de redes a las relaciones comerciales entre países. Este post busca describir un dashboard de redes comerciales que creé y, al mismo tiempo, probar el funcionamiento de python en Rstudio.
 author:
-  - first_name: "Karina"
-    last_name: "Bartolomé"
+  - name: "Karina Bartolomé"
 date: "2021-01-20"
 image: preview.jpeg
 twitter:
