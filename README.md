@@ -11,7 +11,7 @@ a Quarto, con correcciones y sin depender de `distill`.
 
 ✅ Migrado · 🚧 En proceso · ❌ Pendiente
 
-De los 14 posts publicados en el blog anterior, 12 están migrados, 1 está en proceso y 1 está pendiente.
+De los 14 posts publicados en el blog anterior, 13 están migrados y 1 está en proceso.
 
 ### Posts publicados en el blog anterior
 
@@ -26,7 +26,7 @@ De los 14 posts publicados en el blog anterior, 12 están migrados, 1 está en p
 | 2021-07-28 | Análisis multivariado de características de las viviendas, educación y empleo en Argentina | `metodos-multivariados` | [`multivariate_poverty`](posts/multivariate_poverty/) | ✅ |
 | 2021-07-09 | El efecto de cada capa en gráficos ggplot | `codehover-viz` | [`ggplot_layers`](posts/ggplot_layers/) | ✅ |
 | 2021-06-13 | Tidypandas | `tidypandas` | [`tidypandas`](posts/tidypandas/) | ✅ |
-| 2021-04-25 | Workflowsets in Time Series | `workflowsets-timeseries` | | ❌ |
+| 2021-04-25 | Workflowsets in Time Series | `workflowsets-timeseries` | [`workflowsets_timeseries`](posts/workflowsets_timeseries/) | ✅ |
 | 2021-03-25 | Automagic Tabs in Distill/Rmarkdown files and time series analysis | `AutomagicTabs` | [`tabs_timeseries`](posts/tabs_timeseries/) | ✅ |
 | 2021-03-17 | Múltiples modelos sobre múltiples series de tiempo: Un enfoque Tidy | `seriestemporales` | [`models_timeseries`](posts/models_timeseries/) | ✅ |
 | 2021-01-20 | Utilización de Eco Bicis en CABA | `CalendarPlots` | [`calendar_bikes`](posts/calendar_bikes/) | ✅ |
